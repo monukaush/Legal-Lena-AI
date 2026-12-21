@@ -1,0 +1,257 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Custom scrollbars for document viewer & analysis tabs */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.6);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.4);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.7);
+}
+
+/* Pulse animation for clause highlight jump */
+@keyframes clause-flash {
+  0%, 100% {
+    background-color: transparent;
+  }
+  20%, 60% {
+    background-color: rgba(245, 158, 11, 0.25);
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.3);
+  }
+}
+
+.animate-clause-flash {
+  animation: clause-flash 2.4s ease-in-out;
+}
+
+/* Glassmorphism helpers */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.dark .glass-panel {
+  background: rgba(15, 23, 42, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* Reusable Legal Lena Motion System */
+@keyframes lena-float-subtle {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes lena-scan-sweep {
+  0% {
+    top: 4%;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    top: 90%;
+    opacity: 0;
+  }
+}
+
+@keyframes lena-glow-pulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes lena-fade-slide-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-lena-float {
+  animation: lena-float-subtle 5.5s ease-in-out infinite;
+}
+
+.animate-lena-scan {
+  animation: lena-scan-sweep 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-lena-glow {
+  animation: lena-glow-pulse 4s ease-in-out infinite;
+}
+
+.animate-lena-fade-up {
+  animation: lena-fade-slide-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 3D Perspective utility */
+.perspective-1200 {
+  perspective: 1200px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+/* Holographic Hero Scene Animations */
+@keyframes holo-particle-drift {
+  0% {
+    transform: translate3d(0, 12px, 0) scale(0.8);
+    opacity: 0;
+  }
+  18% {
+    opacity: var(--particle-opacity, 0.65);
+  }
+  82% {
+    opacity: var(--particle-opacity, 0.65);
+  }
+  100% {
+    transform: translate3d(var(--particle-dx, 6px), -54px, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+@keyframes holo-scanline-shimmer {
+  0% {
+    transform: translate3d(0, -100%, 0);
+  }
+  100% {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+@keyframes holo-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes holo-orbit-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes holo-ring-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes holo-signal-dash {
+  from {
+    stroke-dashoffset: 28;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-holo-particle {
+  animation: holo-particle-drift var(--particle-duration, 8s) ease-in-out var(--particle-delay, 0s) infinite;
+}
+
+.animate-holo-shimmer {
+  animation: holo-scanline-shimmer 6s linear infinite;
+}
+
+.animate-holo-orbit {
+  animation: holo-orbit-spin 28s linear infinite;
+}
+
+.animate-holo-orbit-reverse {
+  animation: holo-orbit-spin-reverse 20s linear infinite;
+}
+
+.animate-holo-ring {
+  animation: holo-ring-pulse 3.8s ease-in-out infinite;
+}
+
+.animate-holo-dash {
+  animation: holo-signal-dash 1.4s linear infinite;
+}
+
+.holo-assistant-mask {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 7%, #000 92%, transparent 100%),
+    linear-gradient(to right, transparent 0%, #000 18%, #000 94%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 7%, #000 92%, transparent 100%),
+    linear-gradient(to right, transparent 0%, #000 18%, #000 94%, transparent 100%);
+  mask-composite: intersect;
+}
+
+/* Accessibility: Respect prefers-reduced-motion globally */
+@media (prefers-reduced-motion: reduce) {
+  .animate-lena-float,
+  .animate-lena-scan,
+  .animate-lena-glow,
+  .animate-lena-fade-up,
+  .animate-clause-flash,
+  .animate-holo-particle,
+  .animate-holo-shimmer,
+  .animate-holo-orbit,
+  .animate-holo-orbit-reverse,
+  .animate-holo-ring,
+  .animate-holo-dash {
+    animation: none !important;
+  }
+}
