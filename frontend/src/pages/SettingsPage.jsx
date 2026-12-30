@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   User,
   Shield,
@@ -30,22 +30,24 @@ export default function SettingsPage() {
   const { user, updateProfile, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { addToast } = useToast();
+  const navigate = useNavigate();
 
-  // Edit profile state
-  const [name, setName] = useState(user?.name || 'Adv. Priya Deshmukh');
-  const [email, setEmail] = useState(user?.email || 'priya.legal@mumbai-bar.in');
-  const [organization, setOrganization] = useState(user?.organization || 'Deshmukh & Associates Legal LLP');
-  const [role, setRole] = useState(user?.role || 'Advocate & Corporate Counsel');
-  const [barId, setBarId] = useState(user?.barId || 'MAH/4821/2018');
+  // Edit profile state (mapped to Django UserProfile fields)
+  const [firstName, setFirstName] = useState(user?.first_name || '');
+  const [lastName, setLastName] = useState(user?.last_name || '');
+  const [location, setLocation] = useState(user?.location || '');
+  const [preferredRole, setPreferredRole] = useState(user?.preferred_role || '');
+  const [phoneNumber, setPhoneNumber] = useState(user?.phone_number || '');
+  const [savingProfile, setSavingProfile] = useState(false);
   const [storageStats, setStorageStats] = useState(null);
 
   useEffect(() => {
     if (user) {
-      setName(user.name || '');
-      setEmail(user.email || '');
-      setOrganization(user.organization || '');
-      setRole(user.role || '');
-      setBarId(user.barId || '');
+      setFirstName(user.first_name || '');
+      setLastName(user.last_name || '');
+      setLocation(user.location || '');
+      setPreferredRole(user.preferred_role || '');
+      setPhoneNumber(user.phone_number || '');
     }
   }, [user]);
 
@@ -94,14 +96,35 @@ export default function SettingsPage() {
   const [clearDataModal, setClearDataModal] = useState(false);
   const [logoutModal, setLogoutModal] = useState(false);
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
-    updateProfile({ name, email, organization, role, barId });
-    addToast({
-      type: 'success',
-      title: 'Profile Updated',
-      message: 'Your profile details have been saved locally.',
-    });
+    if (savingProfile) return;
+    try {
+      setSavingProfile(true);
+      await updateProfile(
+        {
+          first_name: firstName.trim(),
+          last_name: lastName.trim(),
+          preferred_role: preferredRole.trim(),
+          location: location.trim(),
+          phone_number: phoneNumber.trim(),
+        },
+        { method: 'PATCH' }
+      );
+      addToast({
+        type: 'success',
+        title: 'Profile Updated',
+        message: 'Your profile details have been saved to PostgreSQL.',
+      });
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Update Failed',
+        message: err?.message || 'Could not save profile changes.',
+      });
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const handleClearAllLocalData = async () => {
@@ -153,12 +176,24 @@ export default function SettingsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1">
               <label className="font-semibold text-slate-700 dark:text-slate-300">
-                Full Name
+                First Name
               </label>
               <input
                 type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                className="w-full py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700 dark:text-slate-300">
+                Last Name
+              </label>
+              <input
+                type="text"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
                 className="w-full py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
@@ -169,45 +204,46 @@ export default function SettingsPage() {
               </label>
               <input
                 type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                value={user?.email || ''}
+                readOnly
+                disabled
+                className="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-slate-500 dark:text-slate-400 cursor-not-allowed"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700 dark:text-slate-300">
+                Preferred Role / Designation
+              </label>
+              <input
+                type="text"
+                value={preferredRole}
+                onChange={(e) => setPreferredRole(e.target.value)}
                 className="w-full py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
 
             <div className="space-y-1">
               <label className="font-semibold text-slate-700 dark:text-slate-300">
-                Professional Designation
+                Location
               </label>
               <input
                 type="text"
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
                 className="w-full py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
 
             <div className="space-y-1">
               <label className="font-semibold text-slate-700 dark:text-slate-300">
-                Organization / Law Firm
+                Phone Number
               </label>
               <input
                 type="text"
-                value={organization}
-                onChange={(e) => setOrganization(e.target.value)}
-                className="w-full py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700 dark:text-slate-300">
-                Bar Council Enrolment / Corporate ID
-              </label>
-              <input
-                type="text"
-                value={barId}
-                onChange={(e) => setBarId(e.target.value)}
-                placeholder="e.g. D/1234/2019"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+                placeholder="+91 98765 43210"
                 className="w-full py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
@@ -218,6 +254,8 @@ export default function SettingsPage() {
               type="submit"
               variant="primary"
               size="sm"
+              isLoading={savingProfile}
+              disabled={savingProfile}
               leftIcon={<Save className="w-3.5 h-3.5" />}
             >
               Save Profile Changes
@@ -459,9 +497,10 @@ export default function SettingsPage() {
             <Button
               variant="primary"
               size="sm"
-              onClick={() => {
+              onClick={async () => {
                 setLogoutModal(false);
-                logout();
+                await logout();
+                navigate('/login', { replace: true });
               }}
             >
               Sign Out

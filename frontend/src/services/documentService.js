@@ -1,103 +1,173 @@
 /**
- * Document Lifecycle & Repository Service
+ * Document Lifecycle & Repository Service connected to Django REST Framework Documents APIs.
  *
- * Coordinates document metadata persistence (LocalStorage), file validation,
- * duplicate detection, and binary/extraction cleanup in IndexedDB.
+ * Uses /api/documents/* for real PostgreSQL metadata, private media storage,
+ * and PyMuPDF / python-docx / UTF-8 text extraction.
  */
 
-import { MOCK_ANALYSES } from '../data/mockAnalyses';
-import { FILE_CONSTRAINTS, STORAGE_KEYS, API_CONFIG } from './apiConfig';
+import { API_CONFIG, FILE_CONSTRAINTS } from './apiConfig';
+import { api } from './api';
 import {
-  saveFile,
-  saveExtraction,
   getExtraction,
-  deleteDocumentStorage,
   getFileArrayBuffer,
   createFileObjectUrl,
   hasStoredFile,
 } from './storageService';
-import { deleteReportsByDocumentId } from './reportsService';
 
 /**
- * Seed initial demo analyses into LocalStorage on first run if empty.
+ * Normalize a backend Document API payload into a unified object compatible
+ * with both backend field names and existing UI components.
  */
-export function seedInitialDataIfEmpty() {
-  try {
-    const isInitialized = localStorage.getItem(STORAGE_KEYS.initializedFlag);
-    if (!isInitialized) {
-      const existing = localStorage.getItem(STORAGE_KEYS.analyses);
-      if (!existing) {
-        const seeded = MOCK_ANALYSES.map((item) => ({
-          ...item,
-          isDemoAnalysis: true,
-          isSeededDemo: true,
-          analysisMode: 'demo',
-          analysisSourceLabel: 'DEMO ANALYSIS',
-          extractionStatus: 'demo_sample',
-          hasStoredBinary: false,
-        }));
-        localStorage.setItem(STORAGE_KEYS.analyses, JSON.stringify(seeded));
-      }
-      localStorage.setItem(STORAGE_KEYS.initializedFlag, 'true');
-    }
-  } catch (err) {
-    console.warn('LocalStorage error while seeding analyses:', err);
-  }
-}
+export function normalizeBackendDocument(raw) {
+  if (!raw) return null;
+  const extractionStatus = raw.extraction_status || 'pending';
+  const fileTypeUpper = String(raw.file_type || '').toUpperCase();
+  const displayName = raw.original_filename || raw.title || `Document #${raw.id}`;
 
-export function getAllDocuments() {
-  seedInitialDataIfEmpty();
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.analyses);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (err) {
-    console.error('Failed to read documents from localStorage:', err);
-    return [];
-  }
-}
-
-export function getDocumentById(id) {
-  const all = getAllDocuments();
-  return all.find((item) => item.id === id) || null;
-}
-
-export function saveDocumentRecord(docRecord) {
-  try {
-    const all = getAllDocuments();
-    const existingIndex = all.findIndex((a) => a.id === docRecord.id);
-    let updated;
-    if (existingIndex >= 0) {
-      updated = [...all];
-      updated[existingIndex] = docRecord;
-    } else {
-      updated = [docRecord, ...all];
-    }
-    localStorage.setItem(STORAGE_KEYS.analyses, JSON.stringify(updated));
-    return true;
-  } catch (err) {
-    console.error('Failed to persist document metadata:', err);
-    return false;
-  }
-}
-
-export async function deleteDocumentById(id) {
-  try {
-    const all = getAllDocuments();
-    const filtered = all.filter((a) => a.id !== id);
-    localStorage.setItem(STORAGE_KEYS.analyses, JSON.stringify(filtered));
-    deleteReportsByDocumentId(id);
-    await deleteDocumentStorage(id);
-    return true;
-  } catch (err) {
-    console.error('Failed to delete document:', err);
-    return false;
-  }
+  return {
+    // Original backend fields
+    ...raw,
+    // UI compatibility aliases
+    id: String(raw.id),
+    backendId: raw.id,
+    title: raw.title || displayName,
+    fileName: displayName,
+    fileSize: raw.file_size || 0,
+    fileType: fileTypeUpper || 'DOC',
+    documentType: fileTypeUpper ? `${fileTypeUpper} Document` : 'Legal Document',
+    uploadedAt: raw.uploaded_at || raw.updated_at || new Date().toISOString(),
+    pageCount: raw.page_count || 0,
+    wordCount: raw.word_count || 0,
+    extractionStatus,
+    extractionMethod: raw.extraction_method || '',
+    ocrConfidence: raw.ocr_confidence ?? null,
+    ocrPagesCount: raw.ocr_pages_count || 0,
+    extractionError: raw.extraction_error || '',
+    requiresOcr: extractionStatus === 'ocr_required',
+    hasExtractedText: Boolean(raw.has_extracted_text),
+    riskScore: raw.riskScore || { total: null, level: 'unscored', factors: [] },
+    source: 'backend',
+    isDemoAnalysis: false,
+  };
 }
 
 /**
- * Validate a single File against size (10 MB) and format (.pdf, .docx, .txt) rules.
+ * Fetch paginated documents for the authenticated user (GET /api/documents/).
+ */
+export async function fetchDocuments({
+  page = 1,
+  page_size = 10,
+  search = '',
+  file_type = '',
+  extraction_status = '',
+  ordering = '-uploaded_at',
+} = {}) {
+  const response = await api.get(API_CONFIG.endpoints.documents.list, {
+    auth: true,
+    query: {
+      page,
+      page_size,
+      search: search.trim() || undefined,
+      file_type: file_type || undefined,
+      extraction_status: extraction_status || undefined,
+      ordering,
+    },
+  });
+
+  const data = response?.data || {};
+  const results = Array.isArray(data.results)
+    ? data.results.map(normalizeBackendDocument)
+    : [];
+
+  return {
+    count: data.count ?? results.length,
+    page: data.page ?? page,
+    pageSize: data.page_size ?? page_size,
+    totalPages: data.total_pages ?? 1,
+    next: data.next || null,
+    previous: data.previous || null,
+    results,
+  };
+}
+
+/**
+ * Fetch metadata for a single document (GET /api/documents/<id>/).
+ */
+export async function fetchDocumentById(id) {
+  const response = await api.get(API_CONFIG.endpoints.documents.detail(id), {
+    auth: true,
+  });
+  return normalizeBackendDocument(response?.data);
+}
+
+/**
+ * Upload a document via multipart/form-data with live progress events (POST /api/documents/upload/).
+ */
+export async function uploadDocumentFile(file, { title = '', onProgress = null } = {}) {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (title && title.trim()) {
+    formData.append('title', title.trim());
+  }
+
+  const response = await api.upload(API_CONFIG.endpoints.documents.upload, formData, {
+    onProgress,
+    auth: true,
+  });
+
+  return {
+    message: response?.message || 'Document uploaded successfully.',
+    document: normalizeBackendDocument(response?.data),
+  };
+}
+
+/**
+ * Download original uploaded document binary (GET /api/documents/<id>/download/).
+ */
+export async function downloadDocumentFile(id, fallbackFilename = 'document') {
+  const { blob, filename, contentType } = await api.downloadBlob(
+    API_CONFIG.endpoints.documents.download(id),
+    { fallbackFilename }
+  );
+
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = filename || fallbackFilename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+
+  return { filename, contentType, size: blob.size };
+}
+
+/**
+ * Delete document record and physical file (DELETE /api/documents/<id>/).
+ */
+export async function deleteBackendDocument(id) {
+  const response = await api.delete(API_CONFIG.endpoints.documents.delete(id), {
+    auth: true,
+  });
+  return {
+    success: Boolean(response?.success),
+    message: response?.message || 'Document deleted successfully.',
+  };
+}
+
+/**
+ * Fetch extracted text and structured page boundaries (GET /api/documents/<id>/text/).
+ */
+export async function fetchDocumentText(id) {
+  const response = await api.get(API_CONFIG.endpoints.documents.text(id), {
+    auth: true,
+  });
+  return response?.data || null;
+}
+
+/**
+ * Validate a single File against size and format (.pdf, .docx, .txt) rules on the client
+ * before sending multipart upload to the backend (backend re-validates actual file contents).
  */
 export function validateDocumentFile(file) {
   if (!file) {
@@ -112,7 +182,7 @@ export function validateDocumentFile(file) {
     return {
       valid: false,
       error: isLegacyDoc
-        ? 'Legacy binary .doc files are not supported in browser extraction. Please convert to .docx or .pdf.'
+        ? 'Legacy binary .doc files are not supported. Please convert to .docx or .pdf.'
         : 'Unsupported format. Please upload PDF (.pdf), Word (.docx), or plain text (.txt) files.',
     };
   }
@@ -163,7 +233,7 @@ export function detectDuplicateFile(file, queueFiles = [], existingDocs = []) {
 }
 
 /**
- * Infer a default legal category from filename heuristics.
+ * Infer a default display category from filename heuristics.
  */
 export function detectDocumentCategory(fileName = '') {
   const name = fileName.toLowerCase();
@@ -185,33 +255,9 @@ export function detectDocumentCategory(fileName = '') {
   return 'Business Contract';
 }
 
-export async function persistUploadedDocumentData(docId, file, extractionResult) {
-  let storedBinary = false;
-  if (file) {
-    await saveFile(docId, file);
-    storedBinary = true;
-  }
-  if (extractionResult) {
-    await saveExtraction(docId, extractionResult);
-  }
-  return { storedBinary };
-}
-
 export {
   getExtraction,
   getFileArrayBuffer,
   createFileObjectUrl,
   hasStoredFile,
-};
-
-/**
- * Future Django REST Framework document API adapter interface.
- */
-export const backendDocumentProvider = {
-  async uploadToBackend(_file, _metadata, _authToken) {
-    if (API_CONFIG.isDemoMode) {
-      throw new Error('Backend API is not configured. Running in local demo mode.');
-    }
-    throw new Error('Backend upload integration not enabled in frontend-only build.');
-  },
 };

@@ -14,9 +14,22 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+from django.conf import settings
+from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import path
+from django.urls import include, path
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('api/accounts/', include('accounts.urls')),
+    path('api/documents/', include('documents.urls')),
+    path('api/analysis/', include('analysis.urls')),
+    path('api/chatbot/', include('chatbot.urls')),
+    path('api/comparison/', include('comparison.urls')),
+    path('api/reports/', include('reports.urls')),
 ]
+
+# Private user documents are always served through authenticated
+# GET /api/documents/<id>/download/. Local media serving is opt-in only.
+if settings.DEBUG and getattr(settings, 'SERVE_MEDIA_IN_DEBUG', False):
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

@@ -5,30 +5,37 @@ import { getRiskLevelFromScore, getScoreCategory } from '../../utils/riskHelpers
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { AnimatedNumber } from '../motion/MotionPrimitives';
 
-export default function ScoreGauge({ score = 0, size = 180, strokeWidth = 14, className = '', showCategory = true }) {
+export default function ScoreGauge({ score = null, size = 180, strokeWidth = 14, className = '', showCategory = true }) {
   const prefersReducedMotion = useReducedMotion();
-  const clampedScore = Math.min(100, Math.max(0, Number(score) || 0));
-  const level = getRiskLevelFromScore(clampedScore);
-  const category = getScoreCategory(clampedScore);
+  const hasNumericScore = score !== null && score !== undefined && score !== '' && Number.isFinite(Number(score));
+  const clampedScore = hasNumericScore ? Math.min(100, Math.max(0, Number(score))) : 0;
+  const level = hasNumericScore ? getRiskLevelFromScore(clampedScore) : 'not_applicable';
+  const category = getScoreCategory(hasNumericScore ? clampedScore : null);
 
   const radius = (size - strokeWidth * 2) / 2;
   const circumference = 2 * Math.PI * radius;
-  // Semi-circle arc or 270 degree gauge: let's use a 240 degree gauge or full circle
-  // A 240-degree arc feels very professional for legal risk meters!
-  const strokeDashoffset = circumference - (clampedScore / 100) * circumference;
+  const strokeDashoffset = hasNumericScore
+    ? circumference - (clampedScore / 100) * circumference
+    : circumference;
 
-  let colorStroke = '#10b981'; // emerald
-  let colorGlow = 'rgba(16, 185, 129, 0.2)';
-  let textColor = 'text-emerald-600 dark:text-emerald-400';
+  let colorStroke = '#94a3b8'; // neutral slate for N/A
+  let colorGlow = 'rgba(148, 163, 184, 0.15)';
+  let textColor = 'text-slate-500 dark:text-slate-400';
 
-  if (clampedScore > 60) {
-    colorStroke = '#f43f5e'; // rose red
-    colorGlow = 'rgba(244, 63, 94, 0.25)';
-    textColor = 'text-rose-600 dark:text-rose-400';
-  } else if (clampedScore > 30) {
-    colorStroke = '#f59e0b'; // amber
-    colorGlow = 'rgba(245, 158, 11, 0.25)';
-    textColor = 'text-amber-600 dark:text-amber-400';
+  if (hasNumericScore) {
+    colorStroke = '#10b981'; // emerald
+    colorGlow = 'rgba(16, 185, 129, 0.2)';
+    textColor = 'text-emerald-600 dark:text-emerald-400';
+
+    if (clampedScore > 60) {
+      colorStroke = '#f43f5e'; // rose red
+      colorGlow = 'rgba(244, 63, 94, 0.25)';
+      textColor = 'text-rose-600 dark:text-rose-400';
+    } else if (clampedScore > 30) {
+      colorStroke = '#f59e0b'; // amber
+      colorGlow = 'rgba(245, 158, 11, 0.25)';
+      textColor = 'text-amber-600 dark:text-amber-400';
+    }
   }
 
   return (
@@ -74,10 +81,10 @@ export default function ScoreGauge({ score = 0, size = 180, strokeWidth = 14, cl
         {/* Center content */}
         <div className="absolute flex flex-col items-center justify-center">
           <span className={cn('text-4xl font-extrabold tracking-tight font-mono', textColor)}>
-            <AnimatedNumber value={clampedScore} duration={850} />
+            {hasNumericScore ? <AnimatedNumber value={clampedScore} duration={850} /> : 'N/A'}
           </span>
-          <span className="text-xs font-semibold text-slate-400 uppercase tracking-widest mt-0.5">
-            / 100 Risk
+          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-widest mt-0.5">
+            {hasNumericScore ? '/ 100 Index' : 'Not Scored'}
           </span>
         </div>
       </div>
@@ -96,7 +103,9 @@ export default function ScoreGauge({ score = 0, size = 180, strokeWidth = 14, cl
                 ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
                 : level === 'medium'
                 ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                : level === 'low'
+                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
             )}
           >
             {category.label}

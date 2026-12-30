@@ -10,10 +10,6 @@ import { AuthProvider } from './context/AuthContext';
 import { DocumentsProvider } from './context/DocumentsContext';
 import { ChatProvider } from './context/ChatContext';
 import { ToastProvider } from './context/ToastContext';
-import { seedInitialDataIfEmpty } from './services/analysisService';
-
-// Initialize mock analyses in LocalStorage on startup
-seedInitialDataIfEmpty();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

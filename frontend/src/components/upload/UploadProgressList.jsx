@@ -53,6 +53,7 @@ export default function UploadProgressList({
   items = [],
   categories = [],
   isBatchRunning = false,
+  analyzingDocId = null,
   selectedInspectId = null,
   onInspectItem,
   onRemove,
@@ -170,14 +171,22 @@ export default function UploadProgressList({
                   </Button>
                 )}
 
-                {item.resultDocId && (
+                {item.resultDocId && item.status !== 'error' && (
                   <Button
                     variant="primary"
                     size="sm"
+                    isLoading={String(analyzingDocId) === String(item.resultDocId)}
+                    disabled={Boolean(analyzingDocId)}
                     onClick={() => onOpenAnalysis(item.resultDocId)}
                     leftIcon={<Eye className="w-3.5 h-3.5" />}
                   >
-                    View
+                    {String(analyzingDocId) === String(item.resultDocId)
+                      ? 'Analyzing...'
+                      : item.resultAnalysisId
+                      ? 'View Analysis'
+                      : isOcr
+                      ? 'Repository'
+                      : 'AI Analyze'}
                   </Button>
                 )}
 
@@ -240,7 +249,7 @@ export default function UploadProgressList({
                 <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                 <span>
                   <strong>OCR Required:</strong>{' '}
-                  {(item.error || 'No extractable text layer found in this PDF. Stored in IndexedDB for viewing; OCR is needed for text analysis.').replace(/^OCR Required:\s*/i, '')}
+                  {(item.error || 'No extractable text layer found in this PDF. Stored securely on the backend; OCR is required for text analysis.').replace(/^OCR Required:\s*/i, '')}
                 </span>
               </div>
             )}

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   UploadCloud,
@@ -30,7 +30,7 @@ import {
 } from 'recharts';
 import { useDocuments } from '../context/DocumentsContext';
 import { useAuth } from '../context/AuthContext';
-import { getGeneratedReports } from '../services/reportsService';
+import { fetchReports } from '../services/reportsService';
 import { formatDateShort } from '../utils/formatters';
 import RiskBadge from '../components/ui/RiskBadge';
 import Button from '../components/ui/Button';
@@ -47,23 +47,45 @@ function isDocumentOcrRequired(doc) {
 }
 
 function isDocumentFailed(doc) {
-  return doc?.extractionStatus === 'error';
+  return doc?.extractionStatus === 'error' || doc?.extractionStatus === 'failed';
 }
 
 function isDocumentAnalyzed(doc) {
-  return Boolean(doc && !isDocumentOcrRequired(doc) && !isDocumentFailed(doc));
+  return Boolean(
+    doc &&
+      !isDocumentOcrRequired(doc) &&
+      !isDocumentFailed(doc) &&
+      typeof doc.riskScore?.total === 'number'
+  );
 }
 
 export default function DashboardPage() {
   const { documents } = useDocuments();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [recentReports, setRecentReports] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchReports()
+      .then((list) => {
+        if (active) setRecentReports(list || []);
+      })
+      .catch(() => {
+        if (active) setRecentReports([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Dynamically calculate metrics from actual application state
   const metrics = useMemo(() => {
     const totalUploaded = documents.length;
     const ocrRequiredCount = documents.filter(isDocumentOcrRequired).length;
-    const extractedCount = documents.filter((d) => d.extractionStatus === 'extracted').length;
+    const extractedCount = documents.filter(
+      (d) => d.extractionStatus === 'extracted' || d.extractionStatus === 'completed'
+    ).length;
     const demoSampleCount = documents.filter((d) => d.extractionStatus === 'demo_sample').length;
 
     const analyzedDocs = documents.filter(isDocumentAnalyzed);
@@ -138,23 +160,33 @@ export default function DashboardPage() {
   const activityTimeline = useMemo(() => {
     const docEvents = documents.map((doc) => {
       const ocrNeeded = isDocumentOcrRequired(doc);
-      const score = doc.riskScore?.total || 0;
-      let type = 'low';
-      let title = 'Low Risk Demo Screening';
-      let desc = `${doc.documentType} screened (Demo Score: ${score}/100).`;
+      const failed = isDocumentFailed(doc);
+      const hasScore = typeof doc.riskScore?.total === 'number';
+      const score = hasScore ? doc.riskScore.total : null;
+      let type = 'info';
+      let title = 'Document Extracted';
+      let desc = `${doc.documentType} • ${doc.pageCount || 0} page(s), ${doc.wordCount || 0} words stored in PostgreSQL.`;
 
       if (ocrNeeded) {
         type = 'medium';
         title = 'OCR Required (Scanned PDF)';
-        desc = 'Stored in IndexedDB; no extractable text layer detected.';
-      } else if (score > 60) {
+        desc = 'Stored securely; insufficient extractable text layer detected.';
+      } else if (failed) {
         type = 'high';
-        title = 'High Risk Demo Screening';
-        desc = `${doc.riskScore?.factors?.[0]?.label || doc.documentType} (Demo Score: ${score}/100).`;
-      } else if (score > 30) {
+        title = 'Extraction Failed';
+        desc = doc.extractionError || 'Text could not be extracted from this file.';
+      } else if (hasScore && score > 60) {
+        type = 'high';
+        title = 'High Risk Screening';
+        desc = `${doc.riskScore?.factors?.[0]?.label || doc.documentType} (Score: ${score}/100).`;
+      } else if (hasScore && score > 30) {
         type = 'medium';
-        title = 'Medium Risk Demo Screening';
-        desc = `${doc.riskScore?.factors?.[0]?.label || doc.documentType} (Demo Score: ${score}/100).`;
+        title = 'Medium Risk Screening';
+        desc = `${doc.riskScore?.factors?.[0]?.label || doc.documentType} (Score: ${score}/100).`;
+      } else if (hasScore) {
+        type = 'low';
+        title = 'Low Risk Screening';
+        desc = `${doc.documentType} screened (Score: ${score}/100).`;
       }
 
       return {
@@ -169,13 +201,13 @@ export default function DashboardPage() {
       };
     });
 
-    const reports = getGeneratedReports().slice(0, 2).map((rep) => ({
+    const reports = recentReports.slice(0, 2).map((rep) => ({
       id: `rep-act-${rep.id}`,
       docId: rep.documentId,
-      title: 'PDF Audit Brief Recorded',
-      docName: rep.reportName,
-      timestamp: rep.generatedDate,
-      time: formatDateShort(rep.generatedDate),
+      title: 'PDF Audit Report Generated',
+      docName: rep.reportTitle,
+      timestamp: rep.createdAt,
+      time: formatDateShort(rep.createdAt),
       type: 'info',
       desc: `Source: ${rep.documentName}`,
     }));
@@ -183,7 +215,7 @@ export default function DashboardPage() {
     return [...docEvents, ...reports]
       .sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0))
       .slice(0, 5);
-  }, [documents]);
+  }, [documents, recentReports]);
 
   return (
     <div className="space-y-8 pb-10">
@@ -461,9 +493,9 @@ export default function DashboardPage() {
           </div>
 
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
-            <span>Source: Browser Local Repository (Demo Mode)</span>
+            <span>Source: Django REST API &amp; PostgreSQL</span>
             <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-              {metrics.totalAnalyzed} analyzed • {metrics.ocrRequiredCount} OCR pending
+              {metrics.extractedCount} extracted • {metrics.ocrRequiredCount} OCR pending
             </span>
           </div>
         </Card>
@@ -508,18 +540,19 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {documents.slice(0, 5).map((doc) => {
                     const ocrNeeded = isDocumentOcrRequired(doc);
+                    const hasScore = typeof doc.riskScore?.total === 'number';
                     return (
                       <tr
                         key={doc.id}
                         className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
-                        onClick={() => navigate(`/analysis/${doc.id}`)}
+                        onClick={() => navigate('/documents')}
                       >
                         <td className="py-3 px-3">
                           <div className="flex items-center gap-2">
                             <FileText className="w-4 h-4 text-indigo-500 shrink-0" />
                             <div>
                               <p className="font-semibold text-slate-900 dark:text-slate-100 hover:text-indigo-600 truncate max-w-[160px] sm:max-w-[220px]">
-                                {doc.fileName}
+                                {doc.title || doc.fileName}
                               </p>
                               <p className="text-[10px] text-slate-400">
                                 {formatDateShort(doc.uploadedAt)}
@@ -538,25 +571,31 @@ export default function DashboardPage() {
                               <ScanText className="w-3 h-3" />
                               OCR Required
                             </span>
-                          ) : (
+                          ) : hasScore ? (
                             <RiskBadge level={doc.riskScore?.level || 'low'} size="sm" />
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200/70">
+                              {doc.extractionStatus === 'completed' ? 'Extracted' : doc.extractionStatus}
+                            </span>
                           )}
                         </td>
 
                         <td className="py-3 px-3 font-mono font-bold text-slate-800 dark:text-slate-200">
                           {ocrNeeded ? (
                             <span className="text-slate-400 font-normal">Pending OCR</span>
-                          ) : (
+                          ) : hasScore ? (
                             <>
-                              {doc.riskScore?.total ?? 0}
+                              {doc.riskScore.total}
                               <span className="text-[10px] text-slate-400 font-normal">/100</span>
                             </>
+                          ) : (
+                            <span className="text-slate-400 font-normal text-[11px]">Unscored</span>
                           )}
                         </td>
 
                         <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                           <Link
-                            to={`/analysis/${doc.id}`}
+                            to="/documents"
                             className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700"
                           >
                             <span>View</span>

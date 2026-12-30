@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   UploadCloud,
@@ -19,6 +19,7 @@ import {
   detectDuplicateFile,
   detectDocumentCategory,
 } from '../services/documentService';
+import { analyzeDocumentById } from '../services/analysisService';
 import { FILE_CONSTRAINTS } from '../services/apiConfig';
 import Button from '../components/ui/Button';
 import Card from '../components/ui/Card';
@@ -54,19 +55,13 @@ export default function UploadPage() {
   const [isBatchRunning, setIsBatchRunning] = useState(false);
   const [dropPulse, setDropPulse] = useState(false);
   const [inspectedQueueId, setInspectedQueueId] = useState(null);
+  const [analyzingDocId, setAnalyzingDocId] = useState(null);
 
   const fileInputRef = useRef(null);
-  const navTimerRef = useRef(null);
-  const { documents, uploadAndAnalyze } = useDocuments();
+  const { documents, uploadDocument, fetchDocumentText } = useDocuments();
   const { addToast } = useToast();
   const prefersReducedMotion = useReducedMotion();
   const navigate = useNavigate();
-
-  useEffect(() => {
-    return () => {
-      if (navTimerRef.current) clearTimeout(navTimerRef.current);
-    };
-  }, []);
 
   const appendFilesToQueue = (fileList) => {
     const incoming = Array.from(fileList || []);
@@ -88,16 +83,19 @@ export default function UploadPage() {
         continue;
       }
 
+      const defaultTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+
       newItems.push({
         queueId: 'q-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
         file,
+        title: defaultTitle || file.name,
         category: detectDocumentCategory(file.name),
         status: 'ready', // ready | processing | completed | ocr_required | error
         uploadStatus: 'Staged',
         processingStatus: 'Pending',
-        analysisStatus: 'Not Started',
+        analysisStatus: 'Ready after upload',
         progress: 0,
-        stageMessage: 'Ready for text extraction & demo screening',
+        stageMessage: 'Ready to upload to Legal Lena AI backend',
         previewSnippet: '',
         extractedSections: [],
         wordCount: 0,
@@ -105,6 +103,7 @@ export default function UploadPage() {
         sectionCount: 0,
         error: null,
         resultDocId: null,
+        resultAnalysisId: null,
       });
     }
 
@@ -116,7 +115,7 @@ export default function UploadPage() {
       addToast({
         type: 'success',
         title: `${newItems.length} File${newItems.length > 1 ? 's' : ''} Added`,
-        message: 'Appended to queue without discarding previously selected documents.',
+        message: 'Appended to queue and validated for upload.',
       });
     }
 
@@ -151,7 +150,6 @@ export default function UploadPage() {
     if (e.target.files?.length) {
       appendFilesToQueue(e.target.files);
     }
-    // Allow selecting the same filename again later if removed from queue
     e.target.value = '';
   };
 
@@ -175,43 +173,41 @@ export default function UploadPage() {
     setInspectedQueueId(item.queueId);
     updateQueueItem(item.queueId, {
       status: 'processing',
-      uploadStatus: 'Stored Locally',
-      processingStatus: 'Extracting Text',
-      analysisStatus: 'Queued',
-      progress: 10,
-      stageMessage: 'Reading file bytes...',
+      uploadStatus: 'Uploading...',
+      processingStatus: 'Queued on Server',
+      analysisStatus: 'Pending',
+      progress: 5,
+      stageMessage: 'Uploading file to secure Django storage...',
       previewSnippet: '',
       extractedSections: [],
       error: null,
     });
 
     try {
-      const result = await uploadAndAnalyze(
-        item.file,
-        { documentType: item.category, options: selectedOptions },
-        (stageInfo) => {
-          const isAnalyzingStage = stageInfo.progress >= 80;
-          const meta = stageInfo.meta || {};
+      const { document: doc, message } = await uploadDocument(item.file, {
+        title: item.title,
+        onProgress: (percent) => {
+          const scaled = Math.min(80, Math.max(5, Math.round(percent * 0.8)));
           updateQueueItem(item.queueId, {
-            progress: stageInfo.progress,
-            stageMessage: stageInfo.message,
-            processingStatus: stageInfo.progress >= 70 ? 'Extracted' : stageInfo.stage,
-            analysisStatus: isAnalyzingStage ? stageInfo.stage : 'Pending',
-            ...(meta.previewSnippet !== undefined ? { previewSnippet: meta.previewSnippet } : {}),
-            ...(meta.candidateSections !== undefined
-              ? { extractedSections: meta.candidateSections }
-              : {}),
-            ...(meta.wordCount !== undefined ? { wordCount: meta.wordCount } : {}),
-            ...(meta.pageCount !== undefined ? { pageCount: meta.pageCount } : {}),
-            ...(meta.sectionCount !== undefined ? { sectionCount: meta.sectionCount } : {}),
+            progress: scaled,
+            uploadStatus: percent < 100 ? `Uploading (${percent}%)` : 'Uploaded',
+            processingStatus: percent < 100 ? 'Waiting for upload' : 'Extracting Text',
+            stageMessage:
+              percent < 100
+                ? `Uploading document (${percent}%)...`
+                : 'Validating file integrity & extracting text on server...',
           });
-        }
-      );
+        },
+      });
 
-      if (result.requiresOcr) {
+      if (!doc) {
+        throw new Error('Server did not return uploaded document metadata.');
+      }
+
+      if (doc.extractionStatus === 'ocr_required') {
         updateQueueItem(item.queueId, {
           status: 'ocr_required',
-          uploadStatus: 'Saved in IndexedDB',
+          uploadStatus: 'Stored Securely',
           processingStatus: 'OCR Required',
           analysisStatus: 'Blocked (OCR Needed)',
           progress: 50,
@@ -219,64 +215,142 @@ export default function UploadPage() {
           previewSnippet: '',
           extractedSections: [],
           wordCount: 0,
-          pageCount: result.pageCount || 1,
-          error: result.summary,
-          resultDocId: result.id,
+          pageCount: doc.pageCount || 1,
+          error: doc.extractionError || message,
+          resultDocId: doc.id,
         });
         addToast({
           type: 'warning',
           title: 'OCR Required',
-          message: `${item.file.name} appears to be a scanned PDF with no extractable text.`,
+          message: `${item.file.name} appears to be a scanned PDF with insufficient extractable text.`,
         });
-      } else {
-        updateQueueItem(item.queueId, {
-          status: 'completed',
-          uploadStatus: 'Saved in IndexedDB',
-          processingStatus: `Extracted (${result.pageCount} pg)`,
-          analysisStatus: 'Demo Analysis Ready',
-          progress: 100,
-          stageMessage: `Extracted ${result.wordCount || 0} words • Demo score ${result.riskScore?.total ?? 0}/100`,
-          previewSnippet: result.extractedPreview || '',
-          extractedSections: result.extractedSectionsPreview || [],
-          wordCount: result.wordCount || 0,
-          pageCount: result.pageCount || 1,
-          sectionCount: result.detectedSectionCount || 0,
-          resultDocId: result.id,
-        });
+        return doc;
       }
 
-      return result;
+      if (doc.extractionStatus === 'failed') {
+        updateQueueItem(item.queueId, {
+          status: 'error',
+          uploadStatus: 'Stored Securely',
+          processingStatus: 'Extraction Failed',
+          analysisStatus: 'Unavailable',
+          progress: 0,
+          stageMessage: 'Text extraction failed on server',
+          previewSnippet: '',
+          extractedSections: [],
+          pageCount: doc.pageCount || 0,
+          error: doc.extractionError || message,
+          resultDocId: doc.id,
+        });
+        addToast({
+          type: 'warning',
+          title: 'Uploaded with Extraction Error',
+          message: doc.extractionError || 'Text could not be extracted from this file.',
+        });
+        return doc;
+      }
+
+      // Fetch real extracted text preview from PostgreSQL
+      let snippet = '';
+      try {
+        const textData = await fetchDocumentText(doc.id);
+        snippet = (textData?.extracted_text || '').slice(0, 420);
+      } catch {
+        snippet = '';
+      }
+
+      updateQueueItem(item.queueId, {
+        status: 'completed',
+        uploadStatus: 'Stored Securely',
+        processingStatus: `Extracted (${doc.pageCount} pg)`,
+        analysisStatus: 'Ready for AI Analysis',
+        progress: 100,
+        stageMessage: `Extracted ${doc.wordCount || 0} words across ${doc.pageCount || 1} page(s)`,
+        previewSnippet: snippet,
+        extractedSections: [],
+        wordCount: doc.wordCount || 0,
+        pageCount: doc.pageCount || 1,
+        sectionCount: 0,
+        resultDocId: doc.id,
+      });
+
+      return doc;
     } catch (err) {
       updateQueueItem(item.queueId, {
         status: 'error',
         uploadStatus: 'Failed',
-        processingStatus: 'Extraction Error',
+        processingStatus: 'Validation / Upload Error',
         analysisStatus: 'Aborted',
         progress: 0,
-        stageMessage: 'Extraction failed',
+        stageMessage: 'Upload failed',
         previewSnippet: '',
         extractedSections: [],
-        error: err?.message || 'Unable to read or extract text from this document.',
+        error: err?.message || 'Unable to upload or extract text from this document.',
       });
       addToast({
         type: 'error',
-        title: 'Extraction Failed',
-        message: `${item.file.name}: ${err?.message || 'Unreadable file.'}`,
+        title: 'Upload Failed',
+        message: `${item.file.name}: ${err?.message || 'Request rejected by server.'}`,
       });
       return null;
+    }
+  };
+
+  const handleOpenOrRunAnalysis = async (docId) => {
+    if (!docId || analyzingDocId) return;
+    const queueItem = queue.find((q) => String(q.resultDocId) === String(docId));
+    if (queueItem?.resultAnalysisId) {
+      navigate(`/analysis/${queueItem.resultAnalysisId}`);
+      return;
+    }
+    if (queueItem?.status === 'ocr_required') {
+      navigate('/documents');
+      return;
+    }
+
+    setAnalyzingDocId(docId);
+    if (queueItem) {
+      updateQueueItem(queueItem.queueId, {
+        analysisStatus: 'Analyzing with Gemini...',
+        stageMessage: 'Running preliminary AI legal screening on Django backend...',
+      });
+    }
+
+    try {
+      const { analysis, message } = await analyzeDocumentById(docId);
+      if (queueItem) {
+        updateQueueItem(queueItem.queueId, {
+          analysisStatus:
+            analysis?.analysisStatus === 'not_applicable' ? 'Non-Legal Document' : 'AI Analyzed',
+          resultAnalysisId: analysis?.id || null,
+          stageMessage: message,
+        });
+      }
+      addToast({
+        type: analysis?.analysisStatus === 'not_applicable' ? 'info' : 'success',
+        title: analysis?.analysisStatus === 'not_applicable' ? 'Document Screened' : 'AI Analysis Complete',
+        message,
+      });
+      if (analysis?.id) {
+        navigate(`/analysis/${analysis.id}`);
+      }
+    } catch (err) {
+      const msg = err?.message || 'Unable to run AI analysis on this document.';
+      if (queueItem) {
+        updateQueueItem(queueItem.queueId, {
+          analysisStatus: 'Analysis Failed',
+          stageMessage: msg,
+        });
+      }
+      addToast({ type: 'error', title: 'Analysis Failed', message: msg });
+    } finally {
+      setAnalyzingDocId(null);
     }
   };
 
   const handleAnalyzeSingle = async (queueId) => {
     const item = queue.find((q) => q.queueId === queueId);
     if (!item || item.status === 'processing') return;
-    const res = await processSingleItem(item);
-    if (res && !res.requiresOcr && queue.length === 1) {
-      navTimerRef.current = setTimeout(
-        () => navigate(`/analysis/${res.id}`),
-        prefersReducedMotion ? 150 : 950
-      );
-    }
+    await processSingleItem(item);
   };
 
   const handleBatchAnalyze = async () => {
@@ -284,36 +358,25 @@ export default function UploadPage() {
     if (pendingItems.length === 0) {
       addToast({
         type: 'info',
-        message: 'No pending files to process. Add more files or open completed analyses.',
+        message: 'No pending files to upload. Add more files or open your repository.',
       });
       return;
     }
 
     setIsBatchRunning(true);
     let successCount = 0;
-    let lastResult = null;
 
     for (const item of pendingItems) {
       const res = await processSingleItem(item);
-      if (res) {
-        successCount += 1;
-        lastResult = res;
-      }
+      if (res) successCount += 1;
     }
 
     setIsBatchRunning(false);
     addToast({
-      type: 'success',
-      title: 'Batch Processing Finished',
+      type: successCount > 0 ? 'success' : 'error',
+      title: 'Upload Processing Finished',
       message: `Processed ${successCount} of ${pendingItems.length} document(s).`,
     });
-
-    if (pendingItems.length === 1 && lastResult && !lastResult.requiresOcr) {
-      navTimerRef.current = setTimeout(
-        () => navigate(`/analysis/${lastResult.id}`),
-        prefersReducedMotion ? 150 : 950
-      );
-    }
   };
 
   const activeStageItem = useMemo(() => {
@@ -335,7 +398,7 @@ export default function UploadPage() {
             Upload &amp; Extract Contracts
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Upload one or multiple PDF, DOCX, or TXT agreements for browser-side text extraction, IndexedDB storage, and demo screening.
+            Upload PDF, DOCX, or TXT legal documents to secure Django storage for server-side validation and text extraction.
           </p>
         </div>
 
@@ -400,11 +463,11 @@ export default function UploadPage() {
               <p className="text-base font-semibold text-slate-800 dark:text-slate-200">
                 {isDragging ? (
                   <span className="text-indigo-600 dark:text-amber-300">
-                    Release to stage contract(s) in local queue
+                    Release to stage contract(s) for upload
                   </span>
                 ) : (
                   <>
-                    Drag and drop multiple contracts here, or{' '}
+                    Drag and drop contracts here, or{' '}
                     <span className="text-indigo-600 dark:text-indigo-400 hover:underline">
                       Browse Files
                     </span>
@@ -412,13 +475,13 @@ export default function UploadPage() {
                 )}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Supported: <strong>PDF, DOCX, TXT</strong> (Max {FILE_CONSTRAINTS.maxSizeLabel} per file • Duplicates auto-detected)
+                Supported: <strong>PDF, DOCX, TXT</strong> (Max {FILE_CONSTRAINTS.maxSizeLabel} per file • Actual file contents verified on server)
               </p>
             </div>
 
             <div className="flex items-center justify-center gap-2 pt-1 text-[11px] text-slate-400">
               <Lock className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Demo mode runs locally in your browser with IndexedDB persistence.</span>
+              <span>Authenticated JWT upload • Private per-user media storage • PostgreSQL metadata</span>
             </div>
           </div>
         </div>
@@ -428,8 +491,9 @@ export default function UploadPage() {
           <DocumentProcessingStage
             activeItem={activeStageItem}
             queue={queue}
+            analyzingDocId={analyzingDocId}
             onSelectInspect={(qId) => setInspectedQueueId(qId)}
-            onOpenAnalysis={(docId) => navigate(`/analysis/${docId}`)}
+            onOpenAnalysis={handleOpenOrRunAnalysis}
           />
         )}
 
@@ -465,8 +529,8 @@ export default function UploadPage() {
                   leftIcon={<PlayCircle className="w-4 h-4" />}
                 >
                   {isBatchRunning
-                    ? 'Processing Batch...'
-                    : `Analyze ${pendingCount > 1 ? `All (${pendingCount})` : 'Document'}`}
+                    ? 'Uploading Batch...'
+                    : `Upload ${pendingCount > 1 ? `All (${pendingCount})` : 'Document'}`}
                 </Button>
               </div>
             </div>
@@ -475,20 +539,21 @@ export default function UploadPage() {
               items={queue}
               categories={CATEGORIES}
               isBatchRunning={isBatchRunning}
+              analyzingDocId={analyzingDocId}
               selectedInspectId={activeStageItem?.queueId}
               onInspectItem={(qId) => setInspectedQueueId(qId)}
               onRemove={handleRemoveItem}
               onCategoryChange={handleCategoryChange}
               onAnalyzeSingle={handleAnalyzeSingle}
-              onOpenAnalysis={(docId) => navigate(`/analysis/${docId}`)}
+              onOpenAnalysis={handleOpenOrRunAnalysis}
             />
           </div>
         )}
 
-        {/* Analysis Options */}
+        {/* Analysis Scope Info */}
         <div className="space-y-2 pt-2">
           <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
-            Screening Scope (Applied to Demo Analysis &amp; Prepared Backend Payload)
+            AI Analysis Screening Scope
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
             {ANALYSIS_OPTIONS.map((opt) => (
@@ -515,26 +580,24 @@ export default function UploadPage() {
           </div>
         </div>
 
-        {/* Honest Demo Mode Notice + Bottom Action */}
+        {/* Honest Status Notice + Bottom Action */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-slate-100 dark:border-slate-800">
           <div className="text-xs text-slate-500 dark:text-slate-400 flex items-start gap-2">
             <Info className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
             <span>
-              Text extraction runs live in-browser via <strong>pdfjs-dist</strong> &amp; <strong>mammoth</strong>. Legal risk scoring uses clearly labeled <strong>DEMO ANALYSIS</strong> templates until a backend AI API is connected.
+              Text extraction runs live on the Django backend via <strong>PyMuPDF</strong> (PDF), <strong>python-docx</strong> (DOCX), and strict UTF-8 decoding (TXT). Scanned PDFs are flagged as <strong>OCR Required</strong>.
             </span>
           </div>
 
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end shrink-0">
-            {completedCount > 0 && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => navigate('/documents')}
-                rightIcon={<ArrowRight className="w-4 h-4" />}
-              >
-                Open Repository
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate('/documents')}
+              rightIcon={<ArrowRight className="w-4 h-4" />}
+            >
+              Open Repository
+            </Button>
             <Button
               variant="accent"
               size="md"
@@ -543,7 +606,7 @@ export default function UploadPage() {
               onClick={handleBatchAnalyze}
               rightIcon={<Scale className="w-4 h-4" />}
             >
-              {pendingCount > 1 ? `Process Batch (${pendingCount})` : 'Extract & Analyze'}
+              {pendingCount > 1 ? `Upload & Extract (${pendingCount})` : 'Upload & Extract'}
             </Button>
           </div>
         </div>

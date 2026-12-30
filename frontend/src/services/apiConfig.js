@@ -1,50 +1,70 @@
 /**
- * Centralized API & Platform Configuration
- * Kept strictly separate from UI components for future Django REST Framework,
- * PostgreSQL, JWT, LLM (Gemini/OpenAI), and RAG vector search integration.
+ * Centralized API & Platform Configuration for Legal Lena AI.
  *
- * NOTE: No API keys or secrets should ever be placed in frontend code.
+ * Uses VITE_API_BASE_URL (defaulting to local Django REST Framework server).
+ * No API keys or secrets should ever be placed in frontend code.
  */
 
+const rawBaseUrl = import.meta.env?.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api/';
+export const API_BASE_URL = rawBaseUrl.endsWith('/') ? rawBaseUrl : `${rawBaseUrl}/`;
+
 export const API_CONFIG = {
-  // Set VITE_API_BASE_URL when connecting to a live Django REST Framework backend
-  baseUrl: import.meta.env?.VITE_API_BASE_URL || '',
-  isDemoMode: !import.meta.env?.VITE_API_BASE_URL,
+  baseUrl: API_BASE_URL,
   timeoutMs: 30000,
   endpoints: {
-    auth: {
-      login: '/api/v1/auth/jwt/create/',
-      refresh: '/api/v1/auth/jwt/refresh/',
-      signup: '/api/v1/auth/users/',
-      forgotPassword: '/api/v1/auth/users/reset_password/',
-      profile: '/api/v1/auth/users/me/',
+    accounts: {
+      register: 'accounts/register/',
+      login: 'accounts/login/',
+      refresh: 'accounts/token/refresh/',
+      logout: 'accounts/logout/',
+      profile: 'accounts/profile/',
+      profileUpdate: 'accounts/profile/update/',
+      changePassword: 'accounts/change-password/',
+      forgotPassword: 'accounts/forgot-password/',
+      resetPassword: 'accounts/reset-password/',
+      verifyEmail: 'accounts/verify-email/',
+      resendVerification: 'accounts/resend-verification/',
     },
     documents: {
-      list: '/api/v1/documents/',
-      upload: '/api/v1/documents/upload/',
-      detail: (id) => `/api/v1/documents/${id}/`,
-      fileStream: (id) => `/api/v1/documents/${id}/file/`,
+      list: 'documents/',
+      upload: 'documents/upload/',
+      detail: (id) => `documents/${id}/`,
+      download: (id) => `documents/${id}/download/`,
+      delete: (id) => `documents/${id}/`,
+      text: (id) => `documents/${id}/text/`,
     },
+    // Real Django AI Document Analysis module (Phase 4)
     analysis: {
-      run: (id) => `/api/v1/documents/${id}/analyze/`,
-      status: (id) => `/api/v1/documents/${id}/analysis-status/`,
+      analyze: 'analysis/analyze/',
+      list: 'analysis/',
+      detail: (id) => `analysis/${id}/`,
+      delete: (id) => `analysis/${id}/`,
     },
+    // Real Django AI RAG Chatbot module (Phase 5)
     chat: {
-      query: '/api/v1/rag/query/',
-      history: (threadId) => `/api/v1/rag/threads/${threadId}/`,
+      conversations: 'chatbot/conversations/',
+      conversationDetail: (id) => `chatbot/conversations/${id}/`,
+      messages: (id) => `chatbot/conversations/${id}/messages/`,
     },
+    // Real Django AI Contract Comparison module (Phase 6)
     comparison: {
-      compare: '/api/v1/documents/compare/',
+      list: 'comparison/',
+      create: 'comparison/',
+      detail: (id) => `comparison/${id}/`,
     },
+    // Real Django Professional Legal Audit Reports module (Phase 7)
     reports: {
-      exportPdf: (id) => `/api/v1/documents/${id}/report/`,
+      list: 'reports/',
+      create: 'reports/',
+      detail: (id) => `reports/${id}/`,
+      download: (id) => `reports/${id}/download/`,
     },
   },
 };
 
 export const FILE_CONSTRAINTS = {
-  maxSizeBytes: 10 * 1024 * 1024, // 10 MB
-  maxSizeLabel: '10 MB',
+  maxSizeBytes: 15 * 1024 * 1024, // 15 MB (aligned with backend default)
+  maxSizeLabel: '15 MB',
   supportedExtensions: ['.pdf', '.docx', '.txt'],
   supportedMimeTypes: [
     'application/pdf',
@@ -57,6 +77,9 @@ export const STORAGE_KEYS = {
   analyses: 'legal_lena_analyses',
   initializedFlag: 'legal_lena_initialized_v1',
   authUser: 'legal_lena_auth_user',
+  accessToken: 'legal_lena_access_token',
+  refreshToken: 'legal_lena_refresh_token',
+  authStorageMode: 'legal_lena_auth_storage_mode',
   chatHistory: 'legal_lena_chat_history_v2',
   legacyChatHistory: 'legal_lena_chat_history',
   reports: 'legal_lena_generated_reports',

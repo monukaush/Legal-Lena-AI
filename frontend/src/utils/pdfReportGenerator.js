@@ -63,20 +63,24 @@ export function generatePdfReport(analysis) {
   doc.text(formatDateShort(analysis.uploadedAt), margin + 35, y + 18);
 
   // Risk Score Badge inside metadata box
-  const score = analysis.riskScore?.total || 0;
-  const level = (analysis.riskScore?.level || 'low').toUpperCase();
-  let scoreColor = [16, 185, 129]; // Emerald
-  if (score > 60) scoreColor = [225, 29, 72]; // Rose
-  else if (score > 30) scoreColor = [217, 119, 6]; // Amber
+  const hasScore = typeof analysis.riskScore?.total === 'number';
+  const score = hasScore ? analysis.riskScore.total : null;
+  const level = (analysis.riskScore?.level || 'not_applicable').replace(/_/g, ' ').toUpperCase();
+  let scoreColor = [100, 116, 139]; // Slate for N/A
+  if (hasScore) {
+    scoreColor = [16, 185, 129]; // Emerald
+    if (score > 60) scoreColor = [225, 29, 72]; // Rose
+    else if (score > 30) scoreColor = [217, 119, 6]; // Amber
+  }
 
   doc.setFillColor(...scoreColor);
   doc.roundedRect(pageWidth - margin - 50, y + 3, 46, 18, 2, 2, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
-  doc.text(`${score} / 100`, pageWidth - margin - 27, y + 11, { align: 'center' });
+  doc.text(hasScore ? `${score} / 100` : 'N/A', pageWidth - margin - 27, y + 11, { align: 'center' });
   doc.setFontSize(7.5);
-  doc.text(`${level} RISK LEVEL`, pageWidth - margin - 27, y + 17, { align: 'center' });
+  doc.text(hasScore ? `${level} RISK LEVEL` : level, pageWidth - margin - 27, y + 17, { align: 'center' });
 
   y += 30;
 

@@ -3,234 +3,212 @@ import {
   PlusCircle,
   MinusCircle,
   Edit3,
+  CheckCircle2,
   ShieldAlert,
-  AlertTriangle,
+  FileText,
+  ExternalLink,
   IndianRupee,
-  Clock,
-  Scale,
+  TrendingUp,
+  TrendingDown,
+  Minus,
 } from 'lucide-react';
-import Card, { CardHeader, CardTitle } from '../ui/Card';
+import Card from '../ui/Card';
 import { cn } from '../../utils/cn';
 
-/**
- * Render word-level diff highlights (green added, rose deleted).
- */
-export function InlineDiffText({ wordDiff = [] }) {
+const CHANGE_BADGE = {
+  added: {
+    label: 'Added',
+    card: 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/30 dark:bg-emerald-950/15',
+    badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300/70 dark:border-emerald-800',
+    icon: PlusCircle,
+  },
+  removed: {
+    label: 'Removed',
+    card: 'border-rose-200 dark:border-rose-900/60 bg-rose-50/30 dark:bg-rose-950/15',
+    badge: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border-rose-300/70 dark:border-rose-800',
+    icon: MinusCircle,
+  },
+  modified: {
+    label: 'Modified',
+    card: 'border-amber-200 dark:border-amber-900/60 bg-amber-50/30 dark:bg-amber-950/15',
+    badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-300/70 dark:border-amber-800',
+    icon: Edit3,
+  },
+};
+
+const RISK_BADGE = {
+  critical: 'bg-rose-600 text-white border-rose-700',
+  high: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border-rose-300 dark:border-rose-800',
+  medium: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-300 dark:border-amber-800',
+  low: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800',
+  informational: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-300 dark:border-slate-700',
+};
+
+function RiskDirectionTag({ direction }) {
+  if (direction === 'increased') {
+    return (
+      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+        <TrendingUp className="w-3 h-3" /> Risk Increased
+      </span>
+    );
+  }
+  if (direction === 'decreased') {
+    return (
+      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+        <TrendingDown className="w-3 h-3" /> Risk Decreased
+      </span>
+    );
+  }
   return (
-    <p className="text-xs leading-relaxed text-slate-800 dark:text-slate-200 font-serif">
-      {wordDiff.map((part, idx) => {
-        if (part.added) {
-          return (
-            <ins
-              key={idx}
-              className="bg-emerald-100 text-emerald-900 dark:bg-emerald-950/80 dark:text-emerald-300 px-0.5 rounded no-underline font-semibold"
-            >
-              {part.value}
-            </ins>
-          );
-        }
-        if (part.removed) {
-          return (
-            <del
-              key={idx}
-              className="bg-rose-100 text-rose-900 dark:bg-rose-950/80 dark:text-rose-300 px-0.5 rounded line-through"
-            >
-              {part.value}
-            </del>
-          );
-        }
-        return <span key={idx}>{part.value}</span>;
-      })}
-    </p>
+    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">
+      <Minus className="w-3 h-3" /> {direction === 'neutral' ? 'Neutral' : 'Review Needed'}
+    </span>
   );
 }
 
 /**
- * Reusable panel for Added, Removed, and Modified Clauses.
+ * Renders a list of verified difference cards with Document A / Document B evidence navigation.
  */
-export function ClauseChangesPanel({
-  addedClauses = [],
-  removedClauses = [],
-  modifiedClauses = [],
+export function DifferenceCardsList({
+  differences = [],
+  emptyMessage = 'No differences detected in this category.',
+  onEvidenceClick,
 }) {
-  return (
-    <div className="space-y-6">
-      {/* Modified Clauses */}
-      <Card className="p-5 space-y-4">
-        <CardHeader className="mb-0 pb-3">
-          <CardTitle className="text-sm flex items-center gap-2">
-            <Edit3 className="w-4 h-4 text-amber-500" />
-            <span>Modified Clauses ({modifiedClauses.length})</span>
-          </CardTitle>
-        </CardHeader>
-
-        {modifiedClauses.length === 0 ? (
-          <p className="text-xs text-slate-400">No modified clauses detected between these versions.</p>
-        ) : (
-          <div className="space-y-4">
-            {modifiedClauses.map((item, idx) => (
-              <div
-                key={item.id}
-                className="p-4 rounded-xl border border-amber-200/70 dark:border-amber-900/50 bg-amber-50/30 dark:bg-amber-950/10 space-y-3"
-              >
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-bold text-slate-800 dark:text-slate-200">
-                    Modified Provision #{idx + 1}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-mono font-semibold">
-                    {item.similarity}% similarity
-                  </span>
-                </div>
-
-                {/* Inline highlighted diff */}
-                <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5">
-                    Highlighted Text Changes (Green = Added, Red = Removed)
-                  </span>
-                  <InlineDiffText wordDiff={item.wordDiff} />
-                </div>
-
-                {/* Side-by-side raw comparison */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
-                  <div className="p-2.5 rounded-lg bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/60 dark:border-rose-900/40">
-                    <span className="font-bold text-rose-700 dark:text-rose-400 block mb-1">
-                      Original Agreement:
-                    </span>
-                    <p className="text-slate-700 dark:text-slate-300 leading-relaxed">{item.original}</p>
-                  </div>
-                  <div className="p-2.5 rounded-lg bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-900/40">
-                    <span className="font-bold text-emerald-700 dark:text-emerald-400 block mb-1">
-                      Updated Agreement:
-                    </span>
-                    <p className="text-slate-700 dark:text-slate-300 leading-relaxed">{item.updated}</p>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+  if (!differences || differences.length === 0) {
+    return (
+      <Card className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+        {emptyMessage}
       </Card>
-
-      {/* Added & Removed Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Added Clauses */}
-        <Card className="p-5 space-y-3 border-emerald-200/70 dark:border-emerald-900/40">
-          <CardHeader className="mb-0 pb-3">
-            <CardTitle className="text-sm flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
-              <PlusCircle className="w-4 h-4" />
-              <span>Added Clauses ({addedClauses.length})</span>
-            </CardTitle>
-          </CardHeader>
-
-          {addedClauses.length === 0 ? (
-            <p className="text-xs text-slate-400">No newly added clauses detected.</p>
-          ) : (
-            <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
-              {addedClauses.map((c) => (
-                <div
-                  key={c.id}
-                  className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-900/50 text-xs text-slate-800 dark:text-slate-200 leading-relaxed"
-                >
-                  {c.text}
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-
-        {/* Removed Clauses */}
-        <Card className="p-5 space-y-3 border-rose-200/70 dark:border-rose-900/40">
-          <CardHeader className="mb-0 pb-3">
-            <CardTitle className="text-sm flex items-center gap-2 text-rose-700 dark:text-rose-400">
-              <MinusCircle className="w-4 h-4" />
-              <span>Removed Clauses ({removedClauses.length})</span>
-            </CardTitle>
-          </CardHeader>
-
-          {removedClauses.length === 0 ? (
-            <p className="text-xs text-slate-400">No removed clauses detected.</p>
-          ) : (
-            <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
-              {removedClauses.map((c) => (
-                <div
-                  key={c.id}
-                  className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/25 border border-rose-200/80 dark:border-rose-900/50 text-xs text-slate-800 dark:text-slate-200 leading-relaxed"
-                >
-                  {c.text}
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Reusable Key Provision Category Comparison (Payment, Termination, Liability & Indemnity).
- */
-export function CategoryComparisonPanel({ categoryComparisons }) {
-  const categories = [
-    { key: 'payment', icon: IndianRupee, color: 'text-amber-500' },
-    { key: 'termination', icon: Clock, color: 'text-indigo-500' },
-    { key: 'liability', icon: Scale, color: 'text-rose-500' },
-  ];
+    );
+  }
 
   return (
     <div className="space-y-4">
-      {categories.map(({ key, icon: Icon, color }) => {
-        const cat = categoryComparisons?.[key];
-        if (!cat) return null;
+      {differences.map((diff) => {
+        const meta = CHANGE_BADGE[diff.change_type] || CHANGE_BADGE.modified;
+        const Icon = meta.icon;
+        const riskCls = RISK_BADGE[diff.risk_level] || RISK_BADGE.informational;
 
         return (
-          <Card key={key} className="p-5 space-y-3">
-            <CardHeader className="mb-0 pb-3">
-              <CardTitle className="text-sm flex items-center gap-2">
-                <Icon className={cn('w-4 h-4', color)} />
-                <span>{cat.label}</span>
-              </CardTitle>
-            </CardHeader>
+          <Card key={diff.id} className={cn('p-4 sm:p-5 space-y-3', meta.card)}>
+            {/* Top row */}
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={cn('inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border', meta.badge)}>
+                    <Icon className="w-3 h-3" />
+                    {meta.label}
+                  </span>
+                  <span className={cn('px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border', riskCls)}>
+                    {diff.risk_level}
+                  </span>
+                  {diff.is_financial_change && (
+                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                      <IndianRupee className="w-3 h-3" /> Financial
+                    </span>
+                  )}
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">
+                    {diff.category}
+                  </span>
+                </div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {diff.title}
+                </h3>
+              </div>
+              <RiskDirectionTag direction={diff.risk_direction} />
+            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Original Agreement ({cat.original?.length || 0} matched)
-                </span>
-                {cat.original?.length > 0 ? (
-                  cat.original.map((txt, i) => (
-                    <div
-                      key={i}
-                      className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 text-slate-700 dark:text-slate-300 leading-relaxed"
+            {/* Explanation */}
+            {diff.explanation && (
+              <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                {diff.explanation}
+              </p>
+            )}
+
+            {/* Document A vs Document B Evidence */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+              {/* Document A */}
+              <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-rose-200/70 dark:border-rose-900/40 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-rose-700 dark:text-rose-400 truncate">
+                    Document A (Baseline){diff.document_a?.document_name ? ` — ${diff.document_a.document_name}` : ''}
+                  </span>
+                  {diff.document_a && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onEvidenceClick &&
+                        onEvidenceClick({ side: 'a', evidence: diff.document_a, diff })
+                      }
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
                     >
-                      {txt}
-                    </div>
-                  ))
+                      <FileText className="w-3 h-3" />
+                      <span>
+                        {diff.document_a.page_number
+                          ? `Page ${diff.document_a.page_number}`
+                          : 'View Doc A'}
+                      </span>
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                </div>
+                {diff.document_a ? (
+                  <blockquote className="italic text-slate-600 dark:text-slate-300 leading-relaxed border-l-2 border-rose-300 dark:border-rose-700 pl-2">
+                    &ldquo;{diff.document_a.excerpt}&rdquo;
+                  </blockquote>
                 ) : (
-                  <p className="text-xs text-slate-400 italic">
-                    No explicit {cat.label.toLowerCase()} matched in original text.
-                  </p>
+                  <p className="text-slate-400 italic">Not present in Document A.</p>
                 )}
               </div>
 
-              <div className="space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Updated Agreement ({cat.updated?.length || 0} matched)
-                </span>
-                {cat.updated?.length > 0 ? (
-                  cat.updated.map((txt, i) => (
-                    <div
-                      key={i}
-                      className="p-3 rounded-xl bg-indigo-50/40 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900/50 text-slate-700 dark:text-slate-300 leading-relaxed"
+              {/* Document B */}
+              <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-emerald-200/70 dark:border-emerald-900/40 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-emerald-700 dark:text-emerald-400 truncate">
+                    Document B (Updated){diff.document_b?.document_name ? ` — ${diff.document_b.document_name}` : ''}
+                  </span>
+                  {diff.document_b && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onEvidenceClick &&
+                        onEvidenceClick({ side: 'b', evidence: diff.document_b, diff })
+                      }
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
                     >
-                      {txt}
-                    </div>
-                  ))
+                      <FileText className="w-3 h-3" />
+                      <span>
+                        {diff.document_b.page_number
+                          ? `Page ${diff.document_b.page_number}`
+                          : 'View Doc B'}
+                      </span>
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                </div>
+                {diff.document_b ? (
+                  <blockquote className="italic text-slate-600 dark:text-slate-300 leading-relaxed border-l-2 border-emerald-300 dark:border-emerald-700 pl-2">
+                    &ldquo;{diff.document_b.excerpt}&rdquo;
+                  </blockquote>
                 ) : (
-                  <p className="text-xs text-slate-400 italic">
-                    No explicit {cat.label.toLowerCase()} matched in updated text.
-                  </p>
+                  <p className="text-slate-400 italic">Not present in Document B.</p>
                 )}
+              </div>
+            </div>
+
+            {/* Metadata row */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 text-[11px]">
+              <div>
+                <span className="font-bold text-slate-500 dark:text-slate-400 block">Affected Party</span>
+                <span className="text-slate-800 dark:text-slate-200">{diff.affected_party || 'Both parties'}</span>
+              </div>
+              <div>
+                <span className="font-bold text-slate-500 dark:text-slate-400 block">Potential Impact</span>
+                <span className="text-slate-700 dark:text-slate-300">{diff.potential_impact || 'Review required'}</span>
+              </div>
+              <div>
+                <span className="font-bold text-slate-500 dark:text-slate-400 block">Suggested Review Action</span>
+                <span className="text-indigo-700 dark:text-indigo-300">{diff.suggestion || 'Verify wording directly'}</span>
               </div>
             </div>
           </Card>
@@ -241,55 +219,73 @@ export function CategoryComparisonPanel({ categoryComparisons }) {
 }
 
 /**
- * Potential Newly Introduced Risks (Explicitly labeled as Demo Functionality).
+ * Renders unchanged clause blocks in neutral gray.
  */
-export function DemoRiskComparisonPanel({ risks = [] }) {
+export function UnchangedClausesPanel({ unchangedClauses = [] }) {
+  if (!unchangedClauses.length) {
+    return (
+      <Card className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+        No identical unchanged clause blocks were matched.
+      </Card>
+    );
+  }
+
   return (
-    <Card className="p-5 space-y-4 border-amber-200/80 dark:border-amber-900/50">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-        <div className="flex items-center gap-2">
-          <ShieldAlert className="w-4 h-4 text-rose-500" />
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-            Potential Newly Introduced Risks
-          </h3>
-        </div>
-        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300/60 dark:border-amber-800">
-          DEMO RISK COMPARISON — Heuristic Screening Only
-        </span>
+    <div className="space-y-3">
+      {unchangedClauses.map((item, idx) => (
+        <Card
+          key={idx}
+          className="p-4 border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-1.5 text-xs"
+        >
+          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1 uppercase">
+              <CheckCircle2 className="w-3.5 h-3.5 text-slate-400" />
+              Unchanged Clause #{idx + 1}
+            </span>
+            <span>
+              Doc A {item.doc_a?.page_number ? `p.${item.doc_a.page_number}` : ''} • Doc B{' '}
+              {item.doc_b?.page_number ? `p.${item.doc_b.page_number}` : ''}
+            </span>
+          </div>
+          <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+            {item.doc_a?.excerpt || item.doc_b?.excerpt}
+          </p>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Renders disclaimer & risk change summary notice.
+ */
+export function RiskChangesNotice({ riskSummary = {}, disclaimer = '' }) {
+  return (
+    <Card className="p-4 border-amber-200/80 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+      <div className="flex items-start gap-2.5">
+        <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+        <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+          {disclaimer ||
+            'Detected changes represent preliminary contractual differences, not confirmed legal violations. Consult a qualified attorney before acting.'}
+        </p>
       </div>
-
-      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-        This section uses keyword-pattern screening on newly added or modified text as a frontend demo preview. It is not a legal risk determination — verify all changes with qualified counsel.
-      </p>
-
-      {risks.length === 0 ? (
-        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-xs text-slate-500 dark:text-slate-400">
-          No keyword-matched risk signals detected in the added or modified text blocks.
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {risks.map((risk, idx) => (
-            <div
-              key={idx}
-              className="p-3.5 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200/70 dark:border-rose-900/40 space-y-1.5 text-xs"
+      <div className="flex flex-wrap gap-1.5 shrink-0">
+        {['critical', 'high', 'medium', 'low', 'informational'].map((lvl) => {
+          const count = riskSummary?.[lvl] || 0;
+          if (count === 0) return null;
+          return (
+            <span
+              key={lvl}
+              className={cn(
+                'px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border',
+                RISK_BADGE[lvl]
+              )}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                  {risk.title}
-                </span>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-slate-900 text-amber-300 font-semibold uppercase">
-                  {risk.changeType} • {risk.severity}
-                </span>
-              </div>
-              <p className="text-slate-600 dark:text-slate-300">{risk.note}</p>
-              <p className="text-[11px] italic text-slate-500 dark:text-slate-400 bg-white/70 dark:bg-slate-900/60 p-2 rounded border border-slate-200/60 dark:border-slate-800">
-                "{risk.excerpt}"
-              </p>
-            </div>
-          ))}
-        </div>
-      )}
+              {lvl}: {count}
+            </span>
+          );
+        })}
+      </div>
     </Card>
   );
 }

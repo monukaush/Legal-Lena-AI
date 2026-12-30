@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Scale, Mail, ArrowLeft, CheckCircle2, Send, Sparkles } from 'lucide-react';
+import { Scale, Mail, ArrowLeft, CheckCircle2, Send } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import Button from '../components/ui/Button';
 
@@ -14,6 +14,7 @@ export default function ForgotPasswordPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError('');
 
     const trimmed = email.trim();
@@ -61,19 +62,23 @@ export default function ForgotPasswordPage() {
               </div>
 
               <div className="space-y-1.5">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25">
-                  <Sparkles className="w-3 h-3" />
-                  Demo Mode Confirmation
-                </span>
                 <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                  Recovery Request Simulated
+                  Check Your Email
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  If an account exists for <strong>{sentResult.email}</strong>, recovery instructions would be dispatched once connected to the Django backend.
+                  {sentResult.message}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  In local development, the reset UID and token are printed in the Django server console.
                 </p>
               </div>
 
               <div className="pt-2 flex flex-col gap-2">
+                <Link to="/reset-password">
+                  <Button variant="accent" size="md" className="w-full">
+                    Enter Reset Code
+                  </Button>
+                </Link>
                 <Link to="/login">
                   <Button variant="primary" size="md" className="w-full" leftIcon={<ArrowLeft className="w-4 h-4" />}>
                     Return to Login
@@ -108,6 +113,7 @@ export default function ForgotPasswordPage() {
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="email"
+                      autoComplete="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="advocate@barcouncil.in"
@@ -122,19 +128,26 @@ export default function ForgotPasswordPage() {
                   size="md"
                   className="w-full"
                   isLoading={isSubmitting}
+                  disabled={isSubmitting}
                   rightIcon={<Send className="w-4 h-4" />}
                 >
-                  Send Recovery Link (Demo)
+                  Send Recovery Link
                 </Button>
               </form>
 
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-center">
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-center flex items-center justify-between text-xs">
                 <Link
                   to="/login"
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                  className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Back to Sign In</span>
+                </Link>
+                <Link
+                  to="/reset-password"
+                  className="text-slate-500 dark:text-slate-400 hover:underline"
+                >
+                  Have a reset token?
                 </Link>
               </div>
             </>

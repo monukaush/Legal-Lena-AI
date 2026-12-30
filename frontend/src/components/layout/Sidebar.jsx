@@ -112,10 +112,10 @@ export default function Sidebar({ isOpen, onClose }) {
           <div className="rounded-xl p-3 bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800/80 text-xs">
             <div className="flex items-center gap-2 text-slate-800 dark:text-slate-200 font-semibold mb-1">
               <Shield className="w-4 h-4 text-emerald-500 shrink-0" />
-              <span>Local Demo Storage</span>
+              <span>Private Backend Storage</span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              In demo mode, extraction and IndexedDB storage run in your browser. External backend/LLM APIs are not connected.
+              Auth, documents &amp; Gemini AI analysis are connected to Django REST Framework &amp; PostgreSQL with JWT ownership checks.
             </p>
           </div>
         </div>

@@ -1,12 +1,14 @@
 import React from 'react';
 import { Routes, Route } from 'react-router-dom';
 import AppLayout from './components/layout/AppLayout';
-import ProtectedRoute from './components/layout/ProtectedRoute';
+import ProtectedRoute, { GuestRoute } from './components/layout/ProtectedRoute';
 
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
+import VerifyEmailPage from './pages/VerifyEmailPage';
 import DashboardPage from './pages/DashboardPage';
 import UploadPage from './pages/UploadPage';
 import DocumentsPage from './pages/DocumentsPage';
@@ -25,9 +27,33 @@ export default function App() {
       {/* Public Landing & Auth Pages without sidebar */}
       <Route element={<AppLayout showSidebar={false} />}>
         <Route path="/" element={<LandingPage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignupPage />} />
+        <Route
+          path="/login"
+          element={
+            <GuestRoute>
+              <LoginPage />
+            </GuestRoute>
+          }
+        />
+        <Route
+          path="/signup"
+          element={
+            <GuestRoute>
+              <SignupPage />
+            </GuestRoute>
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            <GuestRoute>
+              <SignupPage />
+            </GuestRoute>
+          }
+        />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
       </Route>
 
       {/* Protected App Workspace Routes with sidebar */}
@@ -43,6 +69,7 @@ export default function App() {
         <Route path="/documents" element={<DocumentsPage />} />
         <Route path="/compare" element={<ComparePage />} />
         <Route path="/history" element={<HistoryPage />} />
+        <Route path="/analysis" element={<AnalysisPage />} />
         <Route path="/analysis/:id" element={<AnalysisPage />} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/chat" element={<ChatPage />} />

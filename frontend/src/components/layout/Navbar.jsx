@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Scale,
   Sun,
@@ -20,9 +20,16 @@ import Button from '../ui/Button';
 
 export default function Navbar({ onToggleSidebar }) {
   const { theme, toggleTheme } = useTheme();
-  const { user, isAuthenticated, logout, quickDemoLogin } = useAuth();
+  const { user, isAuthenticated, logout } = useAuth();
   const [profileOpen, setProfileOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
+
+  const handleLogout = async () => {
+    setProfileOpen(false);
+    await logout();
+    navigate('/login', { replace: true });
+  };
 
   const isLanding = location.pathname === '/';
 
@@ -68,32 +75,6 @@ export default function Navbar({ onToggleSidebar }) {
 
         {/* Right Action Bar */}
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* Quick Demo switcher for reviewer testing */}
-          <div className="hidden xl:flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
-            <span className="font-medium text-[11px] text-slate-400">Demo Persona:</span>
-            <button
-              onClick={() => quickDemoLogin('Advocate')}
-              className={`px-1.5 py-0.5 rounded text-[11px] transition-colors ${
-                user?.role?.includes('Advocate')
-                  ? 'bg-indigo-600 text-white font-semibold'
-                  : 'hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Advocate
-            </button>
-            <span className="text-slate-300 dark:text-slate-600">|</span>
-            <button
-              onClick={() => quickDemoLogin('Founder')}
-              className={`px-1.5 py-0.5 rounded text-[11px] transition-colors ${
-                user?.role?.includes('Founder')
-                  ? 'bg-amber-600 text-white font-semibold'
-                  : 'hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Founder
-            </button>
-          </div>
-
           {/* Dark / Light Mode Toggle */}
           <button
             type="button"
@@ -181,10 +162,7 @@ export default function Navbar({ onToggleSidebar }) {
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setProfileOpen(false);
-                        logout();
-                      }}
+                      onClick={handleLogout}
                       className="w-full flex items-center gap-2 px-3 py-2 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors"
                     >
                       <LogOut className="w-3.5 h-3.5" />

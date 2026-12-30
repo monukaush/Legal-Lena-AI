@@ -1,0 +1,83 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Legal Lena AI in 3D</title>
+<meta name="claude:search" content="A cartoon 3D animated law office with a friendly robot holding a tablet, scales of justice, a striking gavel, law books and floating screens. Drag to look around it.">
+<style>
+:root{box-sizing:border-box;color-scheme:dark;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+html,body{margin:0;height:100%;background:#07202c;overflow:hidden}canvas{display:block;touch-action:none;cursor:grab}
+</style></head><body>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const T=THREE,R=new T.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;document.body.append(R.domElement);
+const S=new T.Scene();const sky=document.createElement('canvas');sky.width=2;sky.height=256;const sx=sky.getContext('2d'),gr=sx.createLinearGradient(0,0,0,256);gr.addColorStop(0,'#061a2e');gr.addColorStop(.6,'#11606e');gr.addColorStop(1,'#07202c');sx.fillStyle=gr;sx.fillRect(0,0,2,256);S.background=new T.Color('#030616');
+const sp=[];for(let i=0;i<1500;i++){const v=new T.Vector3(Math.random()-.5,Math.random()-.5,Math.random()-.5).setLength(45+Math.random()*30);sp.push(v.x,v.y,v.z)}const sg=new T.BufferGeometry();sg.setAttribute('position',new T.Float32BufferAttribute(sp,3));S.add(new T.Points(sg,new T.PointsMaterial({color:'#fff',size:.22})));const C=new T.PerspectiveCamera(40,1,.1,100);
+S.add(new T.HemisphereLight('#bcd0ff','#3a2450',.8));
+const sun=new T.DirectionalLight('#ffd9a8',.8);sun.position.set(5,8,6);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-8,right:8,top:8,bottom:-8});S.add(sun);
+const M=(c,o={})=>new T.MeshStandardMaterial({color:c,roughness:.45,...o});
+function add(g,m,x=0,y=0,z=0,p=S){const e=new T.Mesh(g,m);e.position.set(x,y,z);e.castShadow=e.receiveShadow=true;p.add(e);return e}
+const box=(w,h,d)=>new T.BoxGeometry(w,h,d),ball=r=>new T.SphereGeometry(r,32,24),cyl=(a,b,h)=>new T.CylinderGeometry(a,b,h,32);
+const group=(x,y,z,p=S)=>{const g=new T.Group();g.position.set(x,y,z);p.add(g);return g};
+const white=M('#eef2ff'),dark=M('#1b1f3d'),glow=M('#6fe3ff',{emissive:'#38c8ff',emissiveIntensity:1}),gold=M('#e2b65a',{metalness:.6,roughness:.3}),wood=M('#8a4f35');
+add(box(10,.4,5),M('#a86b52'),0,-.2,0);
+// robot
+const bot=group(0,0,-.8);
+add(cyl(.7,.9,1.6),white,0,1.1,0,bot);add(ball(.7),white,0,1.85,0,bot).scale.y=.6;
+const head=group(0,3,0,bot);add(ball(.85),white,0,0,0,head).scale.set(1.1,.95,1);
+add(ball(.7),dark,0,0,.36,head).scale.set(1.05,.7,.8);
+const eyes=[-.27,.27].map(x=>add(ball(.12),glow,x,.05,.92,head));
+[-.95,.95].forEach(x=>add(ball(.22),M('#8b6cf0'),x,0,0,head));
+function limb(a,b){const A=new T.Vector3(...a),B=new T.Vector3(...b),d=B.clone().sub(A),e=add(cyl(.14,.14,d.length()),white,0,0,0,bot);e.position.copy(A).addScaledVector(d,.5);e.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());add(ball(.2),M('#8b6cf0'),...b,bot)}
+[-1,1].forEach(s=>{limb([s*.75,1.75,0],[s*1.1,1.1,.5]);limb([s*1.1,1.1,.5],[s*.72,1.3,1.1])});
+function panel(w,h,draw){const c=document.createElement('canvas');c.width=w*256;c.height=h*256;const x=c.getContext('2d');x.textAlign='center';x.fillStyle='#fff';draw(x,c.width,c.height);return new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:new T.CanvasTexture(c),transparent:true,side:T.DoubleSide}))}
+const doc=(title)=>(x,w,h)=>{x.fillStyle='#5fbfffcc';x.fillRect(0,0,w,h);x.fillStyle='#fff';x.font='bold 40px sans-serif';x.fillText(title,w/2,55);for(let i=0;i<4;i++)x.fillRect(35,85+i*32,w-70,10)};
+const tab=panel(1.5,.9,doc('Contract ✓'));tab.position.set(0,1.45,.45);tab.rotation.x=-.25;S.add(tab);
+const sign=panel(4,1,(x,w,h)=>{x.fillStyle='#221a52';x.fillRect(0,0,w,h);x.fillStyle='#fff';x.font='bold 110px Georgia';x.fillText('Legal Lena AI',w/2,130);x.font='42px sans-serif';x.fillText('Smart Legal Document Analyzer',w/2,205)});sign.position.set(0,4.8,-2);S.add(sign);
+const floats=[['Clause',-3,3.2],['Summary',3,3.4],['?',2.2,4.3],['Risk',-2.2,4.2]].map(([t,x,y])=>{const p=panel(1.1,.8,doc(t));p.position.set(x,y,-1.2);S.add(p);return p});
+// scales
+const bronze=M('#9a6a35',{metalness:.7,roughness:.32}),robe=M('#5f4a32',{metalness:.65,roughness:.35});
+const L=group(-3.4,0,-.2);
+function rod(a,b,r,m){const A=new T.Vector3(...a),B=new T.Vector3(...b),d=B.clone().sub(A),e=add(cyl(r,r,d.length()),m,0,0,0,L);e.position.copy(A).addScaledVector(d,.5);e.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());return e}
+add(box(1.3,.35,1),wood,0,.18,0,L);
+add(new T.LatheGeometry([[0,0],[.62,0],[.5,.3],[.34,.9],[.3,1.35],[.22,1.75],[.33,2.15],[.3,2.4],[.1,2.55],[0,2.55]].map(p=>new T.Vector2(...p)),32),robe,0,.35,0,L).scale.z=.7;
+for(let i=0;i<9;i++){const a=(i-4)*.33;rod([Math.sin(a)*.57,.42,Math.cos(a)*.4],[Math.sin(a)*.22,2,Math.cos(a)*.15],.035,bronze)}
+add(new T.TorusGeometry(.24,.035,8,32),bronze,0,2.15,0,L).rotation.x=Math.PI/2;
+rod([0,2.85,0],[0,3.05,0],.08,bronze);add(ball(.22),bronze,0,3.2,0,L).scale.y=1.15;add(ball(.2),robe,0,3.32,-.1,L);add(ball(.11),robe,0,3.46,-.18,L);
+add(cyl(.225,.225,.09),M('#cbb89a'),0,3.23,0,L);
+rod([-.28,2.75,0],[-.75,3.05,.15],.085,bronze);rod([-.75,3.05,.15],[-.9,3.75,.3],.07,bronze);add(ball(.09),bronze,-.9,3.75,.3,L);
+rod([.28,2.75,0],[.6,2.2,.1],.085,bronze);rod([.6,2.2,.1],[.75,1.65,.3],.07,bronze);add(ball(.09),bronze,.75,1.65,.3,L);
+rod([.75,1.85,.3],[.82,.35,.4],.035,gold);rod([.6,1.6,.3],[.92,1.6,.3],.04,bronze);
+rod([-.9,3.75,.3],[-.9,3.45,.4],.025,gold);
+const beam=group(-.9,3.45,.4,L);add(box(1.2,.06,.06),gold,0,0,0,beam);
+beam.pans=[-.55,.55].map(px=>{const n=group(px,0,0,beam);[-.2,.2].forEach(q=>{add(cyl(.008,.008,1.02),gold,q/2,-.5,0,n).rotation.z=q*.98/1});add(cyl(.24,.12,.09),gold,0,-1,0,n);return n});
+const beams=[beam];
+// books
+[['#6b3b2a',.2],['#3f3a8c',.55],['#7a2f4a',.9]].forEach(([c,y],i)=>{add(box(1.8,.32,1.2),M(c),-2,y,1).rotation.y=i*.12;add(box(1.7,.24,1.22),M('#f3e7c9'),-1.93,y,1.02).rotation.y=i*.12});
+// gavel
+add(cyl(.55,.65,.25),wood,.6,.13,1.7);
+const gv=group(1.9,.55,1.7);add(box(1.3,.13,.13),wood,-.65,0,0,gv);const hd=group(-1.3,0,0,gv);add(cyl(.24,.24,.65),wood,0,0,0,hd);[-.18,.18].forEach(y=>add(cyl(.26,.26,.08),gold,0,y,0,hd));
+for(let i=0;i<8;i++)add(box(1.2,.05,.9),white,2.7,.03+i*.06,1.1).rotation.y=Math.sin(i)*.08;
+const room=group(0,0,0),planet=add(ball(5),M('#4a63b8',{emissive:'#152050'}),-20,12,-28);add(new T.TorusGeometry(7,.25,8,64),gold,0,0,0,planet).rotation.x=1.9;
+const floor=add(new T.CircleGeometry(14,64),M('#0c2b3a'),0,-2.5,0,room);floor.rotation.x=-Math.PI/2;const grid=new T.PolarGridHelper(14,16,7,64,'#4fd8d0','#1f6f7a');grid.position.y=-2.48;room.add(grid);
+const wm=M('#14485a',{side:T.BackSide,transparent:true});add(new T.CylinderGeometry(14,14,13,64,1,true),wm,0,4,0,room);
+for(let i=0;i<12;i++){const a=i*Math.PI/6,g=group(Math.sin(a)*13.8,3,Math.cos(a)*13.8,room);g.rotation.y=a+Math.PI;const w=new T.Mesh(new T.PlaneGeometry(2.2,3.4),new T.MeshBasicMaterial({color:'#7fd8f0',transparent:true}));g.add(w)}
+add(box(1,2.1,1),M('#5a3528'),-4,-1.45,0);add(box(1,2.1,1),M('#5a3528'),4,-1.45,0);
+add(new T.PlaneGeometry(14,9),M('#174a5c'),0,2,-4);
+const glass=M('#9fe8ff',{emissive:'#3a9fc0',emissiveIntensity:.7});add(box(2,2.6,.1),glass,-4.6,3,-3.9);add(new T.CircleGeometry(1,32,0,Math.PI),glass,-4.6,4.3,-3.84);add(box(.08,3.6,.1),wood,-4.6,3.5,-3.78);add(box(2,.08,.1),wood,-4.6,3.2,-3.78);
+for(let r=0;r<4;r++){add(box(2.8,.1,.6),wood,4.6,1+r*1.1,-3.6);for(let i=0;i<10;i++){const h=.6+(i*7+r*3)%4*.08;add(box(.22,h,.4),M(['#b5523f','#e2b65a','#4a63b8','#3f8f6b'][(i+r)%4]),3.45+i*.255,1.05+r*1.1+h/2,-3.6)}}
+const pts=[];for(let i=0;i<350;i++)pts.push((Math.random()-.5)*36,Math.random()*16-2,(Math.random()-.5)*36);const pg=new T.BufferGeometry();pg.setAttribute('position',new T.Float32BufferAttribute(pts,3));const dust=new T.Points(pg,new T.PointsMaterial({color:'#8ff5ea',size:.07}));S.add(dust);
+let yaw=0,drag=null,held=0;const el=R.domElement;
+el.onpointerdown=e=>{drag=e.clientX;el.setPointerCapture(e.pointerId)};
+el.onpointermove=e=>{if(drag!==null){held-=(e.clientX-drag)*.008;drag=e.clientX}};
+el.onpointerup=el.onpointercancel=()=>drag=null;
+function size(){R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHeight;C.fov=Math.max(40,2*Math.atan(.46/C.aspect)*180/Math.PI);C.updateProjectionMatrix()}addEventListener('resize',size);size();
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+R.setAnimationLoop(ms=>{const t=still?0:ms/1000,u=still?1:Math.min(1,Math.max(0,(t-2)/4)),p=u*u*(3-2*u),d=38-26*p;
+room.visible=p>.4;room.traverse(o=>{if(o.material&&o.material.transparent)o.material.opacity=Math.min(1,(p-.4)/.5)});
+yaw=held+Math.sin(t*.35)*.6+(1-p)*(t*.5-2.5);C.position.set(Math.sin(yaw)*d,4.2+(1-p)*8,Math.cos(yaw)*d);C.lookAt(0,2.2,0);
+bot.position.y=Math.sin(t*2)*.05;head.rotation.set(.12+Math.sin(t*1.3)*.08,Math.sin(t*.9)*.3,0);
+eyes.forEach(e=>e.scale.y=t%3>2.85?.1:1);
+beams.forEach((b,i)=>{b.rotation.z=Math.sin(t*1.5+i*2)*.14;b.pans.forEach(p=>p.rotation.z=-b.rotation.z)});
+const k=t%2;gv.rotation.z=k<1.4?-.7*Math.min(k/1.2,1):-.7*Math.max(0,1-(k-1.4)*7);
+floats.forEach((p,i)=>p.position.y+=still?0:Math.sin(t*2+i)*.003);
+dust.rotation.y=t*.04;R.render(S,C)});
+</script></body></html>

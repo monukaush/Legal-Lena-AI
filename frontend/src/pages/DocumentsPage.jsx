@@ -1,128 +1,236 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   FileText,
   Search,
-  Filter,
-  ArrowUpDown,
   Download,
   Trash2,
-  Eye,
   Info,
   UploadCloud,
   ChevronLeft,
   ChevronRight,
   CheckCircle2,
-  AlertTriangle,
-  ShieldAlert,
-  ShieldCheck,
-  MoreVertical,
+  AlertCircle,
   GitCompare,
   ScanText,
+  Loader2,
+  RefreshCw,
+  Sparkles,
 } from 'lucide-react';
 import { useDocuments } from '../context/DocumentsContext';
 import { useToast } from '../context/ToastContext';
+import { analyzeDocumentById } from '../services/analysisService';
 import { formatDateShort, formatFileSize } from '../utils/formatters';
-import { generatePdfReport } from '../utils/pdfReportGenerator';
-import RiskBadge from '../components/ui/RiskBadge';
 import Button from '../components/ui/Button';
 import Card from '../components/ui/Card';
 import Modal from '../components/ui/Modal';
 import EmptyState from '../components/ui/EmptyState';
 
-const CATEGORIES = [
-  'All Categories',
-  'Employment Agreement',
-  'Rental Agreement',
-  'Non-Disclosure Agreement',
-  'Commercial Lease Agreement',
-  'Business Contract',
-  'Service Agreement',
+const FILE_TYPE_FILTERS = [
+  { label: 'All File Types', value: '' },
+  { label: 'PDF Documents', value: 'pdf' },
+  { label: 'Word (.DOCX)', value: 'docx' },
+  { label: 'Plain Text (.TXT)', value: 'txt' },
 ];
 
-const RISK_FILTERS = ['All Risk Levels', 'High Risk (>60)', 'Medium Risk (31-60)', 'Low Risk (≤30)'];
+const STATUS_FILTERS = [
+  { label: 'All Statuses', value: '' },
+  { label: 'Completed', value: 'completed' },
+  { label: 'OCR Required', value: 'ocr_required' },
+  { label: 'Failed', value: 'failed' },
+  { label: 'Pending', value: 'pending' },
+];
+
+const SORT_OPTIONS = [
+  { label: 'Sort by: Date (Newest first)', value: '-uploaded_at' },
+  { label: 'Sort by: Date (Oldest first)', value: 'uploaded_at' },
+  { label: 'Sort by: Title (A–Z)', value: 'title' },
+  { label: 'Sort by: Title (Z–A)', value: '-title' },
+  { label: 'Sort by: Size (Largest first)', value: '-file_size' },
+  { label: 'Sort by: Size (Smallest first)', value: 'file_size' },
+];
 
 export default function DocumentsPage() {
-  const { documents, deleteDocument } = useDocuments();
+  const {
+    documents,
+    pagination,
+    loading,
+    error,
+    refreshDocuments,
+    deleteDocument,
+    downloadDocument,
+    fetchDocumentById,
+    fetchDocumentText,
+  } = useDocuments();
   const { addToast } = useToast();
   const navigate = useNavigate();
 
   const [search, setSearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('All Categories');
-  const [selectedRisk, setSelectedRisk] = useState('All Risk Levels');
-  const [sortBy, setSortBy] = useState('date-desc'); // date-desc, date-asc, score-desc, score-asc
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [fileTypeFilter, setFileTypeFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [ordering, setOrdering] = useState('-uploaded_at');
   const [page, setPage] = useState(1);
   const pageSize = 8;
 
   // Modals state
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [detailTarget, setDetailTarget] = useState(null);
+  const [detailText, setDetailText] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [downloadingId, setDownloadingId] = useState(null);
+  const [analyzingId, setAnalyzingId] = useState(null);
 
-  // Filter & Sort
-  const filteredDocuments = useMemo(() => {
-    return documents.filter((doc) => {
-      // Search filter
-      const matchesSearch =
-        search.trim() === '' ||
-        doc.fileName.toLowerCase().includes(search.toLowerCase()) ||
-        doc.documentType.toLowerCase().includes(search.toLowerCase());
+  // Debounce search query so backend isn't flooded on every keystroke.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
-      // Category filter
-      const matchesCategory =
-        selectedCategory === 'All Categories' || doc.documentType === selectedCategory;
+  const loadDocuments = useCallback(() => {
+    refreshDocuments({
+      page,
+      page_size: pageSize,
+      search: debouncedSearch,
+      file_type: fileTypeFilter,
+      extraction_status: statusFilter,
+      ordering,
+    }).catch(() => {});
+  }, [refreshDocuments, page, pageSize, debouncedSearch, fileTypeFilter, statusFilter, ordering]);
 
-      // Risk filter
-      let matchesRisk = true;
-      const score = doc.riskScore.total;
-      if (selectedRisk === 'High Risk (>60)') matchesRisk = !doc.requiresOcr && score > 60;
-      else if (selectedRisk === 'Medium Risk (31-60)') matchesRisk = !doc.requiresOcr && score > 30 && score <= 60;
-      else if (selectedRisk === 'Low Risk (≤30)') matchesRisk = !doc.requiresOcr && score <= 30;
+  useEffect(() => {
+    loadDocuments();
+  }, [loadDocuments]);
 
-      return matchesSearch && matchesCategory && matchesRisk;
-    }).sort((a, b) => {
-      if (sortBy === 'date-desc') return new Date(b.uploadedAt) - new Date(a.uploadedAt);
-      if (sortBy === 'date-asc') return new Date(a.uploadedAt) - new Date(b.uploadedAt);
-      if (sortBy === 'score-desc') return b.riskScore.total - a.riskScore.total;
-      if (sortBy === 'score-asc') return a.riskScore.total - b.riskScore.total;
-      return 0;
-    });
-  }, [documents, search, selectedCategory, selectedRisk, sortBy]);
-
-  // Pagination
-  const totalPages = Math.ceil(filteredDocuments.length / pageSize) || 1;
-  const paginatedDocs = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredDocuments.slice(start, start + pageSize);
-  }, [filteredDocuments, page, pageSize]);
-
-  const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
-    await deleteDocument(deleteTarget.id);
-    addToast({
-      type: 'info',
-      title: 'Document Removed',
-      message: `${deleteTarget.fileName} and its stored file data have been removed.`,
-    });
-    setDeleteTarget(null);
+  const handleOpenDetails = async (doc) => {
+    setDetailTarget(doc);
+    setDetailText(null);
+    setDetailLoading(true);
+    try {
+      const [meta, textData] = await Promise.all([
+        fetchDocumentById(doc.id),
+        fetchDocumentText(doc.id),
+      ]);
+      if (meta) setDetailTarget(meta);
+      setDetailText(textData);
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Unable to Load Details',
+        message: err?.message || 'Could not fetch document text from server.',
+      });
+    } finally {
+      setDetailLoading(false);
+    }
   };
 
-  const handleDownloadReport = (doc, e) => {
+  const handleDownload = async (doc, e) => {
     e?.stopPropagation();
     try {
-      generatePdfReport(doc);
+      setDownloadingId(doc.id);
+      const res = await downloadDocument(doc.id, doc.original_filename || doc.fileName);
       addToast({
         type: 'success',
-        title: 'Report Downloaded',
-        message: `PDF audit brief for ${doc.fileName} generated successfully.`,
+        title: 'Download Started',
+        message: `Downloaded ${res.filename}.`,
       });
     } catch (err) {
       addToast({
         type: 'error',
-        title: 'Generation Failed',
-        message: 'Could not generate client-side PDF. Please retry.',
+        title: 'Download Failed',
+        message: err?.message || 'Could not download document from server.',
       });
+    } finally {
+      setDownloadingId(null);
     }
   };
+
+  const handleAnalyzeDocument = async (doc, e) => {
+    e?.stopPropagation();
+    if (!doc?.id || analyzingId) return;
+    setAnalyzingId(doc.id);
+    try {
+      const { analysis, message } = await analyzeDocumentById(doc.backendId || doc.id);
+      addToast({
+        type: analysis?.analysisStatus === 'not_applicable' ? 'info' : 'success',
+        title: analysis?.analysisStatus === 'not_applicable' ? 'Document Screened' : 'AI Analysis Complete',
+        message,
+      });
+      if (analysis?.id) {
+        navigate(`/analysis/${analysis.id}`);
+      }
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Analysis Failed',
+        message: err?.message || 'Unable to run AI analysis on this document.',
+      });
+    } finally {
+      setAnalyzingId(null);
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget || isDeleting) return;
+    try {
+      setIsDeleting(true);
+      await deleteDocument(deleteTarget.id);
+      addToast({
+        type: 'info',
+        title: 'Document Deleted',
+        message: `${deleteTarget.title || deleteTarget.fileName} and its stored file were removed.`,
+      });
+      setDeleteTarget(null);
+      loadDocuments();
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Delete Failed',
+        message: err?.message || 'Could not delete document.',
+      });
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const renderStatusBadge = (doc) => {
+    switch (doc.extractionStatus) {
+      case 'completed':
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Extracted</span>
+          </span>
+        );
+      case 'ocr_required':
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+            <ScanText className="w-3.5 h-3.5" />
+            <span>OCR Required</span>
+          </span>
+        );
+      case 'failed':
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+            <AlertCircle className="w-3.5 h-3.5" />
+            <span>Failed</span>
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            <Loader2 className="w-3.5 h-3.5" />
+            <span>{doc.extractionStatus || 'Pending'}</span>
+          </span>
+        );
+    }
+  };
+
+  const totalPages = pagination?.totalPages || 1;
+  const totalCount = pagination?.count || documents.length;
 
   return (
     <div className="space-y-6 pb-10">
@@ -133,11 +241,19 @@ export default function DocumentsPage() {
             Documents Repository
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Manage, search, and audit all uploaded legal instruments and covenants.
+            Manage, search, inspect extracted text, download, and delete your legal documents.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={loadDocuments}
+            leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+          >
+            Refresh
+          </Button>
           <Link to="/compare">
             <Button variant="outline" size="sm" leftIcon={<GitCompare className="w-4 h-4" />}>
               Compare Contracts
@@ -164,42 +280,42 @@ export default function DocumentsPage() {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search contracts by name..."
+              placeholder="Search documents by title..."
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
 
-          {/* Category Filter */}
+          {/* File Type Filter */}
           <div>
             <select
-              value={selectedCategory}
+              value={fileTypeFilter}
               onChange={(e) => {
-                setSelectedCategory(e.target.value);
+                setFileTypeFilter(e.target.value);
                 setPage(1);
               }}
               className="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
+              {FILE_TYPE_FILTERS.map((f) => (
+                <option key={f.value} value={f.value}>
+                  {f.label}
                 </option>
               ))}
             </select>
           </div>
 
-          {/* Risk Level Filter */}
+          {/* Extraction Status Filter */}
           <div>
             <select
-              value={selectedRisk}
+              value={statusFilter}
               onChange={(e) => {
-                setSelectedRisk(e.target.value);
+                setStatusFilter(e.target.value);
                 setPage(1);
               }}
               className="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
-              {RISK_FILTERS.map((rf) => (
-                <option key={rf} value={rf}>
-                  {rf}
+              {STATUS_FILTERS.map((sf) => (
+                <option key={sf.value} value={sf.value}>
+                  {sf.label}
                 </option>
               ))}
             </select>
@@ -208,14 +324,18 @@ export default function DocumentsPage() {
           {/* Sorting */}
           <div>
             <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
+              value={ordering}
+              onChange={(e) => {
+                setOrdering(e.target.value);
+                setPage(1);
+              }}
               className="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
-              <option value="date-desc">Sort by: Date (Newest first)</option>
-              <option value="date-asc">Sort by: Date (Oldest first)</option>
-              <option value="score-desc">Sort by: Risk Score (Highest first)</option>
-              <option value="score-asc">Sort by: Risk Score (Lowest first)</option>
+              {SORT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -223,15 +343,17 @@ export default function DocumentsPage() {
         {/* Filter count summary */}
         <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
           <span>
-            Showing <strong>{filteredDocuments.length}</strong> of <strong>{documents.length}</strong> legal instruments
+            Showing <strong>{documents.length}</strong> of <strong>{totalCount}</strong> stored legal document(s)
           </span>
-          {(search || selectedCategory !== 'All Categories' || selectedRisk !== 'All Risk Levels') && (
+          {(search || fileTypeFilter || statusFilter || ordering !== '-uploaded_at') && (
             <button
+              type="button"
               onClick={() => {
                 setSearch('');
-                setSelectedCategory('All Categories');
-                setSelectedRisk('All Risk Levels');
-                setSortBy('date-desc');
+                setDebouncedSearch('');
+                setFileTypeFilter('');
+                setStatusFilter('');
+                setOrdering('-uploaded_at');
                 setPage(1);
               }}
               className="text-indigo-600 dark:text-indigo-400 hover:underline font-semibold"
@@ -242,15 +364,32 @@ export default function DocumentsPage() {
         </div>
       </Card>
 
-      {/* Documents Table */}
-      {paginatedDocs.length === 0 ? (
+      {/* Error State */}
+      {error && (
+        <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+          <span>{error}</span>
+          <Button variant="outline" size="sm" onClick={loadDocuments}>
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {/* Loading State */}
+      {loading ? (
+        <Card className="p-12 text-center">
+          <Loader2 className="w-6 h-6 animate-spin text-indigo-500 mx-auto mb-2" />
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Loading documents from PostgreSQL...
+          </p>
+        </Card>
+      ) : documents.length === 0 ? (
         <EmptyState
           icon={FileText}
-          title="No contracts found"
+          title="No documents found"
           description={
-            search || selectedCategory !== 'All Categories'
-              ? 'No documents matched your specific filter criteria.'
-              : 'You have not uploaded any agreements yet.'
+            search || fileTypeFilter || statusFilter
+              ? 'No documents matched your current search or filter criteria.'
+              : 'You have not uploaded any legal documents yet.'
           }
           actionLabel="Upload Contract Now"
           onAction={() => navigate('/upload')}
@@ -261,108 +400,101 @@ export default function DocumentsPage() {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-200 dark:border-slate-800">
                 <tr>
-                  <th className="py-3 px-4">Document Name</th>
-                  <th className="py-3 px-4">Category</th>
+                  <th className="py-3 px-4">Document Title</th>
+                  <th className="py-3 px-4">Type</th>
+                  <th className="py-3 px-4">Size</th>
+                  <th className="py-3 px-4">Pages / Words</th>
                   <th className="py-3 px-4">Upload Date</th>
-                  <th className="py-3 px-4">Risk Level</th>
-                  <th className="py-3 px-4">Risk Score</th>
-                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Extraction Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {paginatedDocs.map((doc) => (
+                {documents.map((doc) => (
                   <tr
                     key={doc.id}
                     className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer group"
-                    onClick={() => navigate(`/analysis/${doc.id}`)}
+                    onClick={() => handleOpenDetails(doc)}
                   >
-                    {/* Name */}
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-2.5">
                         <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
                           <FileText className="w-4 h-4" />
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <p className="font-semibold text-slate-900 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 truncate max-w-xs">
-                            {doc.fileName}
+                            {doc.title}
                           </p>
-                          <p className="text-[10px] text-slate-400">
-                            {doc.pageCount} Pages • {formatFileSize(doc.fileSize || 1024 * 320)}
+                          <p className="text-[10px] text-slate-400 truncate max-w-xs">
+                            {doc.original_filename || doc.fileName}
                           </p>
                         </div>
                       </div>
                     </td>
 
-                    {/* Category */}
-                    <td className="py-3.5 px-4 text-slate-600 dark:text-slate-400 font-medium">
-                      {doc.documentType}
+                    <td className="py-3.5 px-4">
+                      <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                        {doc.fileType}
+                      </span>
                     </td>
 
-                    {/* Upload Date */}
+                    <td className="py-3.5 px-4 text-slate-600 dark:text-slate-400 font-mono">
+                      {formatFileSize(doc.fileSize)}
+                    </td>
+
+                    <td className="py-3.5 px-4 text-slate-600 dark:text-slate-400">
+                      {doc.pageCount} pg • {doc.wordCount} words
+                    </td>
+
                     <td className="py-3.5 px-4 text-slate-500 dark:text-slate-400">
                       {formatDateShort(doc.uploadedAt)}
                     </td>
 
-                    {/* Risk Level */}
                     <td className="py-3.5 px-4">
-                      {doc.requiresOcr ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300/60">
-                          Pending OCR
-                        </span>
-                      ) : (
-                        <RiskBadge level={doc.riskScore.level} size="sm" />
-                      )}
+                      {renderStatusBadge(doc)}
                     </td>
 
-                    {/* Risk Score */}
-                    <td className="py-3.5 px-4 font-mono font-bold text-slate-800 dark:text-slate-200">
-                      {doc.requiresOcr ? (
-                        <span className="text-slate-400 font-normal text-[11px]">—</span>
-                      ) : (
-                        <>
-                          <span className={doc.riskScore.total > 60 ? 'text-rose-600 dark:text-rose-400' : doc.riskScore.total > 30 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}>
-                            {doc.riskScore.total}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-normal">/100</span>
-                        </>
-                      )}
-                    </td>
-
-                    {/* Status */}
-                    <td className="py-3.5 px-4">
-                      {doc.requiresOcr ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                          <ScanText className="w-3.5 h-3.5" />
-                          <span>OCR Required</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>{doc.isDemoAnalysis ? 'Demo Screened' : 'Audited'}</span>
-                        </span>
-                      )}
-                    </td>
-
-                    {/* Actions */}
                     <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1">
                         <button
                           type="button"
-                          onClick={() => setDetailTarget(doc)}
+                          disabled={analyzingId === doc.id || doc.extractionStatus !== 'completed'}
+                          onClick={(e) => handleAnalyzeDocument(doc, e)}
+                          className="p-1.5 rounded-lg text-amber-500 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/50 disabled:opacity-40 disabled:cursor-not-allowed"
+                          title={
+                            doc.extractionStatus === 'completed'
+                              ? 'Analyze with Gemini AI'
+                              : `Cannot analyze (${doc.extractionStatus})`
+                          }
+                        >
+                          {analyzingId === doc.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDetails(doc)}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                          title="View Document Details"
+                          title="View Details & Extracted Text"
                         >
                           <Info className="w-3.5 h-3.5" />
                         </button>
 
                         <button
                           type="button"
-                          onClick={(e) => handleDownloadReport(doc, e)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800"
-                          title="Download PDF Report"
+                          disabled={downloadingId === doc.id}
+                          onClick={(e) => handleDownload(doc, e)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                          title="Download Original File"
                         >
-                          <Download className="w-3.5 h-3.5" />
+                          {downloadingId === doc.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
                         </button>
 
                         <button
@@ -385,7 +517,7 @@ export default function DocumentsPage() {
           {totalPages > 1 && (
             <div className="flex items-center justify-between p-4 border-t border-slate-100 dark:border-slate-800 text-xs">
               <span className="text-slate-500 dark:text-slate-400">
-                Page {page} of {totalPages}
+                Page {page} of {totalPages} ({totalCount} total)
               </span>
               <div className="flex items-center gap-2">
                 <Button
@@ -415,93 +547,150 @@ export default function DocumentsPage() {
       {/* Delete Confirmation Modal */}
       <Modal
         isOpen={!!deleteTarget}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => !isDeleting && setDeleteTarget(null)}
         title="Confirm Document Deletion"
       >
         <div className="space-y-4 text-xs">
           <p className="text-slate-600 dark:text-slate-300">
-            Are you sure you want to delete{' '}
+            Are you sure you want to permanently delete{' '}
             <strong className="text-slate-900 dark:text-white font-semibold">
-              {deleteTarget?.fileName}
+              {deleteTarget?.title || deleteTarget?.fileName}
             </strong>
-            ? This will remove its clause extractions and analysis history from your browser.
+            ? This will remove both the PostgreSQL record and the stored physical file.
           </p>
           <div className="flex items-center justify-end gap-2 pt-2">
-            <Button variant="outline" size="sm" onClick={() => setDeleteTarget(null)}>
+            <Button variant="outline" size="sm" disabled={isDeleting} onClick={() => setDeleteTarget(null)}>
               Cancel
             </Button>
-            <Button variant="danger" size="sm" onClick={handleDeleteConfirm}>
-              Delete Instrument
+            <Button variant="danger" size="sm" isLoading={isDeleting} onClick={handleDeleteConfirm}>
+              Delete Document
             </Button>
           </div>
         </div>
       </Modal>
 
-      {/* Document Details Modal */}
+      {/* Document Details & Extracted Text Modal */}
       <Modal
         isOpen={!!detailTarget}
-        onClose={() => setDetailTarget(null)}
-        title="Contract Metadata & Parameters"
+        onClose={() => {
+          setDetailTarget(null);
+          setDetailText(null);
+        }}
+        title="Document Details & Extracted Text"
+        maxWidth="max-w-3xl"
       >
         {detailTarget && (
           <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800">
               <div>
-                <span className="text-slate-400">File Name:</span>
+                <span className="text-slate-400">Title:</span>
                 <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 truncate">
-                  {detailTarget.fileName}
+                  {detailTarget.title}
                 </p>
               </div>
               <div>
-                <span className="text-slate-400">Category:</span>
+                <span className="text-slate-400">Original File:</span>
+                <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 truncate">
+                  {detailTarget.original_filename || detailTarget.fileName}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-400">File Type:</span>
+                <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 uppercase">
+                  {detailTarget.fileType}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-400">Size:</span>
                 <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-                  {detailTarget.documentType}
+                  {formatFileSize(detailTarget.fileSize)}
                 </p>
               </div>
               <div>
-                <span className="text-slate-400">Upload Date:</span>
+                <span className="text-slate-400">Pages / Words:</span>
+                <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
+                  {detailTarget.pageCount} pg • {detailTarget.wordCount} words
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-400">Uploaded:</span>
                 <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
                   {formatDateShort(detailTarget.uploadedAt)}
                 </p>
               </div>
-              <div>
-                <span className="text-slate-400">Risk Score:</span>
-                <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-                  {detailTarget.riskScore.total}/100 ({detailTarget.riskScore.level.toUpperCase()})
-                </p>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-800 dark:text-slate-200">
+                  Extracted Text
+                </span>
+                {renderStatusBadge(detailTarget)}
               </div>
-              <div>
-                <span className="text-slate-400">Extracted Clauses:</span>
-                <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-                  {detailTarget.clauses?.length || 0} Clauses
-                </p>
-              </div>
-              <div>
-                <span className="text-slate-400">Indian Law References:</span>
-                <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-                  {detailTarget.indianLaw?.length || 0} Statutory Sections
-                </p>
-              </div>
+
+              {detailLoading ? (
+                <div className="p-8 text-center rounded-xl border border-slate-200 dark:border-slate-700">
+                  <Loader2 className="w-5 h-5 animate-spin text-indigo-500 mx-auto mb-1" />
+                  <p className="text-slate-400">Retrieving extracted text...</p>
+                </div>
+              ) : detailText?.extraction_status === 'ocr_required' ? (
+                <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300">
+                  <strong>OCR Required:</strong> {detailText.extraction_error}
+                </div>
+              ) : detailText?.extraction_status === 'failed' ? (
+                <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300">
+                  <strong>Extraction Failed:</strong> {detailText.extraction_error}
+                </div>
+              ) : detailText?.pages?.length > 0 ? (
+                <div className="max-h-80 overflow-y-auto space-y-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950">
+                  {detailText.pages.map((p) => (
+                    <div key={p.page} className="space-y-1">
+                      <span className="inline-block px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-semibold text-[10px]">
+                        Page {p.page}
+                      </span>
+                      <pre className="whitespace-pre-wrap font-sans text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                        {p.text || '(No text on this page)'}
+                      </pre>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500">
+                  {detailText?.extracted_text || 'No extracted text available.'}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2">
+              {detailTarget.extractionStatus === 'completed' && (
+                <Button
+                  variant="accent"
+                  size="sm"
+                  isLoading={analyzingId === detailTarget.id}
+                  disabled={Boolean(analyzingId)}
+                  onClick={(e) => handleAnalyzeDocument(detailTarget, e)}
+                  leftIcon={<Sparkles className="w-3.5 h-3.5" />}
+                >
+                  {analyzingId === detailTarget.id ? 'Analyzing...' : 'Analyze Document'}
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => handleDownloadReport(detailTarget)}
+                onClick={(e) => handleDownload(detailTarget, e)}
                 leftIcon={<Download className="w-3.5 h-3.5" />}
               >
-                Download PDF
+                Download Original
               </Button>
               <Button
                 variant="primary"
                 size="sm"
                 onClick={() => {
                   setDetailTarget(null);
-                  navigate(`/analysis/${detailTarget.id}`);
+                  setDetailText(null);
                 }}
               >
-                Open Full Audit
+                Close
               </Button>
             </div>
           </div>

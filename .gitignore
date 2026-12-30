@@ -42,3 +42,6 @@ pnpm-debug.log*
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Archives / Backups (may contain .env or local databases)
+*.zip

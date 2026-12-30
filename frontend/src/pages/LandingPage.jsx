@@ -25,7 +25,6 @@ import {
 import Button from '../components/ui/Button';
 import VerifyTag from '../components/ui/VerifyTag';
 import HeroLegalStage from '../components/landing/HeroLegalStage';
-import HolographicLegalHeroVisual from '../components/landing/HolographicLegalHeroVisual';
 
 const FEATURES = [
   {
@@ -120,36 +119,45 @@ const STATS = [
 
 export default function LandingPage() {
   return (
-    <div className="space-y-24 py-6">
+    <div className="space-y-24 py-2 sm:py-3">
       {/* Hero Section */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-b from-[#030712] via-[#060f28] to-[#0a1230] text-white p-6 sm:p-10 lg:p-12 xl:p-14 border border-cyan-500/20 shadow-[0_32px_100px_-30px_rgba(14,165,233,0.3)]">
-        {/* Subtle futuristic ambient background lighting */}
-        <div className="absolute -top-12 right-1/4 w-96 h-96 bg-cyan-500/12 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute top-1/4 left-1/4 w-80 h-80 bg-purple-600/15 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute top-10 left-8 w-72 h-72 bg-amber-500/8 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 right-10 w-80 h-80 bg-emerald-500/8 rounded-full blur-3xl pointer-events-none" />
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#020d18] via-[#041f2d] to-[#061428] text-white p-5 sm:p-7 lg:py-6 lg:px-7 xl:py-7 xl:px-9 lg:w-[calc(100vw-4rem)] lg:max-w-[1600px] lg:left-1/2 lg:-translate-x-1/2 border border-cyan-400/25 shadow-[0_32px_100px_-28px_rgba(6,182,212,0.35)]">
+        {/* Deep teal-blue, cyan & gold ambient lighting */}
+        <div className="absolute -top-20 right-1/4 w-[28rem] h-[28rem] bg-cyan-500/15 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute top-1/3 -left-16 w-80 h-80 bg-teal-500/14 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute top-10 left-10 w-72 h-72 bg-amber-400/8 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-12 right-12 w-96 h-96 bg-[#0ea5e9]/12 rounded-full blur-3xl pointer-events-none" />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 opacity-[0.06] pointer-events-none"
+          style={{
+            backgroundImage:
+              'radial-gradient(circle at 75% 42%, rgba(34,211,238,0.6) 0%, transparent 45%), linear-gradient(to right, rgba(34,211,238,0.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(34,211,238,0.25) 1px, transparent 1px)',
+            backgroundSize: '100% 100%, 48px 48px, 48px 48px',
+          }}
+        />
 
-        <div className="relative z-10 max-w-6xl mx-auto space-y-10 lg:space-y-12">
-          {/* Split Futuristic Hero Header: Existing Copy/CTAs + 3D Holographic AI Visual */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-            <div className="lg:col-span-5 text-center lg:text-left space-y-6">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/85 border border-cyan-500/25 text-xs font-semibold tracking-wide text-amber-400">
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+        <div className="relative z-10 w-full mx-auto space-y-6 lg:space-y-7">
+          {/* Two-column Hero: Copy & CTAs (left) + 3D Scene Iframe (right) */}
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,3fr)_minmax(0,7fr)] gap-6 lg:gap-7 xl:gap-8 items-center">
+            <div className="text-center lg:text-left space-y-4 lg:space-y-5">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#061629]/85 border border-cyan-400/30 shadow-[0_0_20px_-8px_rgba(34,211,238,0.5)] text-xs font-semibold tracking-wide text-amber-300 backdrop-blur-sm">
+                <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-400" />
                 <span>Tailored for Indian Corporate & Civil Law Jurisprudence</span>
               </div>
 
-              <h1 className="text-4xl sm:text-5xl lg:text-[3.1rem] font-extrabold tracking-tight leading-[1.1]">
+              <h1 className="text-4xl sm:text-5xl xl:text-[3.45rem] font-extrabold tracking-[-0.025em] leading-[1.08] text-slate-50">
                 Spot Hidden Legal Traps{' '}
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500">
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500">
                   Before You Sign.
                 </span>
               </h1>
 
-              <p className="text-base sm:text-lg text-slate-300 max-w-xl mx-auto lg:mx-0 leading-relaxed">
+              <p className="text-base sm:text-lg text-slate-200/85 max-w-xl mx-auto lg:mx-0 leading-[1.7] font-normal">
                 Legal Lena AI is your smart legal co-pilot. Deconstruct contracts, calculate explainable risk scores, and cross-reference clauses against the Indian Contract Act 1872 — with 100% in-browser privacy.
               </p>
 
-              <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center lg:items-start xl:items-center justify-center lg:justify-start gap-3 pt-1">
+              <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center lg:items-start xl:items-center justify-center lg:justify-start gap-3 pt-0.5">
                 <Link to="/upload" className="w-full sm:w-auto">
                   <Button
                     variant="accent"
@@ -173,14 +181,24 @@ export default function LandingPage() {
               </div>
 
               {/* Privacy Guarantee chip */}
-              <div className="flex items-center justify-center lg:justify-start gap-2 text-xs text-slate-400 pt-1">
+              <div className="inline-flex items-center justify-center lg:justify-start gap-2.5 px-3.5 py-2 rounded-xl bg-[#061629]/70 border border-cyan-500/20 text-xs text-slate-300/90 backdrop-blur-sm">
                 <Lock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>No files uploaded to remote servers. All parsing executes locally in your browser.</span>
+                <span className="text-left">No files uploaded to remote servers. All parsing executes locally in your browser.</span>
               </div>
             </div>
 
-            <div className="lg:col-span-7">
-              <HolographicLegalHeroVisual />
+            <div className="w-full min-w-0">
+              <div className="relative rounded-2xl sm:rounded-3xl p-[1px] bg-gradient-to-br from-cyan-400/50 via-teal-500/25 to-amber-400/30 shadow-[0_0_50px_-14px_rgba(34,211,238,0.45),0_28px_80px_-24px_rgba(2,13,24,0.85)]">
+                <div className="relative w-full h-[320px] sm:h-[380px] lg:h-[460px] xl:h-[490px] 2xl:h-[540px] rounded-[calc(1rem-1px)] sm:rounded-[calc(1.5rem-1px)] overflow-hidden bg-[#041422]">
+                  <iframe
+                    src="/legal-lena-space-room.html"
+                    title="Legal Lena AI 3D scene"
+                    className="block w-full h-full border-0 overflow-hidden"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    loading="eager"
+                  />
+                </div>
+              </div>
             </div>
           </div>
 

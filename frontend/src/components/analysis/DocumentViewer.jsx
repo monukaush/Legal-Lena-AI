@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import { useDocuments } from '../../context/DocumentsContext';
+import { api } from '../../services/api';
+import { API_CONFIG } from '../../services/apiConfig';
 import { pdfjsLib } from '../../services/extractionService';
 import RiskFindingsList from './RiskFindingsList';
 
@@ -131,7 +133,9 @@ export default function DocumentViewer({
   onClauseSelect,
   className = '',
 }) {
-  const { getStoredFileBuffer, getDocumentExtraction } = useDocuments();
+  const { fetchDocumentText } = useDocuments();
+
+  const sourceDocId = analysis?.documentBackendId || analysis?.documentId || analysis?.backendId || analysis?.id;
 
   const [currentPage, setCurrentPage] = useState(initialPage || 1);
   const [unavailablePageNotice, setUnavailablePageNotice] = useState(null);
@@ -158,58 +162,86 @@ export default function DocumentViewer({
   const sampleClauseRefs = useRef({});
 
   const isPdfFile = useMemo(() => {
-    const name = (analysis?.fileName || '').toLowerCase();
-    return name.endsWith('.pdf') || analysis?.fileType === 'application/pdf';
+    const type = String(analysis?.fileType || '').toLowerCase();
+    const name = String(analysis?.fileName || '').toLowerCase();
+    return type === 'pdf' || type === 'application/pdf' || name.endsWith('.pdf');
   }, [analysis]);
 
-  const activeClause = useMemo(
-    () => (analysis?.clauses || []).find((c) => c.id === activeClauseId) || null,
-    [analysis, activeClauseId]
-  );
+  const activeClause = useMemo(() => {
+    const all = [
+      ...(analysis?.riskyClauses || analysis?.clauses || []),
+      ...(analysis?.identifiedClauses || []),
+    ];
+    return all.find((c) => c.id === activeClauseId) || null;
+  }, [analysis, activeClauseId]);
 
-  // Total pages derived from real PDF, real extraction, or analysis metadata
+  // Total pages derived from real PDF or real backend extraction
   const totalPages = pdfDoc?.numPages || extraction?.pageCount || analysis?.pageCount || 1;
 
-  // Load binary PDF and/or extracted text from IndexedDB when analysis.id changes
+  // Load real extracted text & original PDF binary from authenticated Django backend
   useEffect(() => {
     let cancelled = false;
     let loadedPdf = null;
 
     async function loadDocumentAssets() {
-      if (!analysis?.id) return;
+      if (!sourceDocId) {
+        setLoadingDoc(false);
+        return;
+      }
       setLoadingDoc(true);
       setLoadError(null);
       setUnavailablePageNotice(null);
       setPdfDoc(null);
+      setExtraction(null);
       setCurrentPage(initialPage > 0 ? initialPage : 1);
 
       try {
-        const [extData, bufferRes] = await Promise.all([
-          getDocumentExtraction(analysis.id),
-          getStoredFileBuffer(analysis.id),
-        ]);
-
+        const textData = await fetchDocumentText(sourceDocId);
         if (cancelled) return;
-        setExtraction(extData);
 
-        if (isPdfFile && bufferRes.ok && bufferRes.buffer) {
-          const loadingTask = pdfjsLib.getDocument({
-            data: new Uint8Array(bufferRes.buffer),
-            useWorkerFetch: false,
-            isEvalSupported: false,
+        if (textData) {
+          const pages = Array.isArray(textData.pages)
+            ? textData.pages.map((p) => ({
+                pageNumber: p.page ?? p.pageNumber ?? 1,
+                text: p.text || '',
+              }))
+            : [];
+          setExtraction({
+            ...textData,
+            pageCount: textData.page_count || pages.length || 1,
+            pages,
           });
-          loadedPdf = await loadingTask.promise;
-          if (!cancelled) {
-            setPdfDoc(loadedPdf);
-          } else {
-            loadedPdf.destroy?.();
+        }
+
+        if (isPdfFile) {
+          try {
+            const { blob } = await api.downloadBlob(
+              API_CONFIG.endpoints.documents.download(sourceDocId),
+              { fallbackFilename: analysis?.fileName || 'document.pdf' }
+            );
+            if (cancelled) return;
+            const buffer = await blob.arrayBuffer();
+            const loadingTask = pdfjsLib.getDocument({
+              data: new Uint8Array(buffer),
+              useWorkerFetch: false,
+              isEvalSupported: false,
+            });
+            loadedPdf = await loadingTask.promise;
+            if (!cancelled) {
+              setPdfDoc(loadedPdf);
+            } else {
+              loadedPdf.destroy?.();
+            }
+          } catch {
+            // Fall back cleanly to displaying real extracted text pages from backend.
+            if (!cancelled) {
+              setPdfDoc(null);
+            }
           }
-        } else if (isPdfFile && !analysis.isSeededDemo && !bufferRes.ok) {
-          setLoadError(bufferRes.error || 'Original PDF could not be retrieved from local storage.');
         }
       } catch (err) {
         if (!cancelled) {
-          setLoadError(err?.message || 'Unable to load original document for viewing.');
+          setLoadError(err?.message || 'Unable to load source document text from the backend.');
         }
       } finally {
         if (!cancelled) setLoadingDoc(false);
@@ -224,7 +256,7 @@ export default function DocumentViewer({
         loadedPdf.destroy?.();
       }
     };
-  }, [analysis?.id, analysis?.isSeededDemo, isPdfFile, getDocumentExtraction, getStoredFileBuffer]);
+  }, [sourceDocId, isPdfFile, initialPage, fetchDocumentText, analysis?.fileName]);
 
   // Navigate to activeClause.page whenever activeClauseId changes (and report unavailable pages honestly)
   useEffect(() => {
@@ -559,7 +591,7 @@ export default function DocumentViewer({
           {loadingDoc ? (
             <div className="flex flex-col items-center justify-center h-64 gap-2 text-xs text-slate-500">
               <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
-              <span>Loading document from IndexedDB...</span>
+              <span>Loading document from backend...</span>
             </div>
           ) : loadError ? (
             <div className="max-w-md p-6 rounded-2xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 text-center space-y-2 text-xs">
@@ -693,7 +725,7 @@ export default function DocumentViewer({
             <RiskFindingsList
               clauses={analysis?.clauses || []}
               activeClauseId={activeClauseId}
-              isDemoAnalysis={analysis?.isDemoAnalysis}
+              isDemoAnalysis={Boolean(analysis?.isDemoAnalysis)}
               compact={true}
               onSelectClause={(clause) => {
                 if (onClauseSelect) onClauseSelect(clause.id);

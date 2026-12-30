@@ -1,168 +1,251 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { STORAGE_KEYS } from '../services/apiConfig';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import {
   CHAT_SUGGESTED_QUESTIONS,
-  generateMultiDocAnswer,
-  futureRagChatProvider,
+  fetchConversations as fetchConversationsApi,
+  createConversation as createConversationApi,
+  fetchConversationById as fetchConversationByIdApi,
+  deleteConversationById as deleteConversationByIdApi,
+  sendConversationMessage as sendConversationMessageApi,
 } from '../services/chatService';
+import { useAuth } from './AuthContext';
 
 const ChatContext = createContext(null);
 
-export function buildChatThreadKey(docIdsOrId) {
-  if (Array.isArray(docIdsOrId)) {
-    const clean = [...new Set(docIdsOrId.filter(Boolean))].sort();
-    return clean.length > 0 ? clean.join('__') : '';
-  }
-  return docIdsOrId || '';
-}
-
-function buildWelcomeMessage(docCount = 1) {
-  return {
-    id: 'msg-welcome',
-    sender: 'lena',
-    timestamp: new Date().toISOString(),
-    text:
-      docCount > 1
-        ? `Demo Q&A Assistant ready across ${docCount} selected documents. Ask me to summarize, compare termination conditions, identify financial risks, or check which document has the highest demo risk score.`
-        : 'Demo Q&A Assistant ready. I can search extracted document text (and demo screening notes) with page references. Ask a question below or pick a suggested prompt.',
-    citations: [],
-    isDemoResponse: true,
-  };
-}
-
 export function ChatProvider({ children }) {
-  const [selectedDocIds, setSelectedDocIds] = useState([]);
-  const [conversations, setConversations] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.chatHistory);
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
-      console.warn('Failed to parse chat history:', e);
-    }
-    return {};
-  });
+  const { isAuthenticated, initializing } = useAuth();
 
-  const [isTyping, setIsTyping] = useState(false);
+  const [conversations, setConversations] = useState([]);
+  const [activeConversation, setActiveConversation] = useState(null);
+  const [selectedDocId, setSelectedDocId] = useState('');
+  const [loadingConversations, setLoadingConversations] = useState(false);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [isSending, setIsSending] = useState(false);
   const [chatError, setChatError] = useState(null);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.chatHistory, JSON.stringify(conversations));
-    } catch (e) {
-      console.warn('Failed to persist chat history:', e);
+  const loadConversations = useCallback(async () => {
+    if (!isAuthenticated) {
+      setConversations([]);
+      setActiveConversation(null);
+      return [];
     }
-  }, [conversations]);
-
-  const toggleDocSelection = (docId) => {
-    if (!docId) return;
-    setSelectedDocIds((prev) =>
-      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
-    );
-  };
-
-  const selectSingleDoc = (docId) => {
-    setSelectedDocIds(docId ? [docId] : []);
-  };
-
-  const getMessagesForDoc = (docIdsOrId) => {
-    const key = buildChatThreadKey(docIdsOrId);
-    if (!key) return [];
-    const count = Array.isArray(docIdsOrId) ? docIdsOrId.length : 1;
-    return conversations[key] || [buildWelcomeMessage(count)];
-  };
-
-  const sendMessage = async (docIdsOrId, userQuestion, selectedDocsOrDoc) => {
-    const key = buildChatThreadKey(docIdsOrId);
-    if (!key || !userQuestion?.trim()) return;
-
-    const docsList = Array.isArray(selectedDocsOrDoc)
-      ? selectedDocsOrDoc.filter(Boolean)
-      : selectedDocsOrDoc
-      ? [selectedDocsOrDoc]
-      : [];
-
-    setChatError(null);
-
-    const userMessage = {
-      id: 'usr-msg-' + Date.now(),
-      sender: 'user',
-      timestamp: new Date().toISOString(),
-      text: userQuestion.trim(),
-    };
-
-    setConversations((prev) => {
-      const existing = prev[key] || [buildWelcomeMessage(docsList.length || 1)];
-      return {
-        ...prev,
-        [key]: [...existing, userMessage],
-      };
-    });
-
-    setIsTyping(true);
-
+    setLoadingConversations(true);
     try {
-      // Brief non-blocking demo pause for responsive feedback
-      await new Promise((res) => setTimeout(res, 450));
+      const list = await fetchConversationsApi();
+      setConversations(list);
+      return list;
+    } catch (err) {
+      setChatError(err?.message || 'Unable to load conversation history.');
+      return [];
+    } finally {
+      setLoadingConversations(false);
+    }
+  }, [isAuthenticated]);
 
-      let response;
-      if (futureRagChatProvider.isConfigured()) {
-        response = await futureRagChatProvider.query({
-          question: userQuestion.trim(),
-          documentIds: docsList.map((d) => d.id),
-        });
-      } else {
-        response = await generateMultiDocAnswer(userQuestion, docsList);
+  // Reset and load real PostgreSQL conversations whenever auth state changes.
+  useEffect(() => {
+    if (initializing) return;
+    if (!isAuthenticated) {
+      setConversations([]);
+      setActiveConversation(null);
+      setSelectedDocId('');
+      setChatError(null);
+      return;
+    }
+    loadConversations();
+  }, [isAuthenticated, initializing, loadConversations]);
+
+  const selectConversation = useCallback(async (conversationId) => {
+    if (!conversationId) {
+      setActiveConversation(null);
+      return null;
+    }
+    setChatError(null);
+    setLoadingMessages(true);
+    try {
+      const detail = await fetchConversationByIdApi(conversationId);
+      setActiveConversation(detail);
+      if (detail?.documentId) {
+        setSelectedDocId(detail.documentId);
+      }
+      return detail;
+    } catch (err) {
+      setChatError(err?.message || 'Unable to load conversation messages.');
+      return null;
+    } finally {
+      setLoadingMessages(false);
+    }
+  }, []);
+
+  const startNewConversation = useCallback(async (docId, title = '') => {
+    const targetDocId = docId || selectedDocId;
+    if (!targetDocId) {
+      setChatError('Please select a document to start a conversation.');
+      return null;
+    }
+    setChatError(null);
+    setLoadingMessages(true);
+    try {
+      const created = await createConversationApi({ documentId: targetDocId, title });
+      if (created) {
+        setActiveConversation(created);
+        setSelectedDocId(created.documentId || String(targetDocId));
+        setConversations((prev) => [
+          created,
+          ...prev.filter((c) => c.id !== created.id),
+        ]);
+      }
+      return created;
+    } catch (err) {
+      setChatError(err?.message || 'Unable to start a new conversation.');
+      throw err;
+    } finally {
+      setLoadingMessages(false);
+    }
+  }, [selectedDocId]);
+
+  const sendMessage = useCallback(
+    async (question, { documentId = null } = {}) => {
+      const cleanQuestion = (question || '').trim();
+      if (!cleanQuestion || isSending) return null;
+
+      setChatError(null);
+
+      let targetConversation = activeConversation;
+      const effectiveDocId = documentId || selectedDocId;
+
+      // Auto-create a conversation when the user sends their first message with a selected document.
+      if (
+        !targetConversation ||
+        (effectiveDocId && String(targetConversation.documentId) !== String(effectiveDocId))
+      ) {
+        if (!effectiveDocId) {
+          setChatError('Please select a document before sending a question.');
+          return null;
+        }
+        try {
+          targetConversation = await startNewConversation(effectiveDocId);
+        } catch {
+          return null;
+        }
       }
 
-      const lenaMessage = {
-        id: 'lena-msg-' + Date.now(),
-        sender: 'lena',
+      if (!targetConversation) return null;
+
+      const tempUserMsg = {
+        id: `temp-user-${Date.now()}`,
+        role: 'user',
+        sender: 'user',
+        content: cleanQuestion,
+        text: cleanQuestion,
+        sources: [],
+        citations: [],
+        createdAt: new Date().toISOString(),
         timestamp: new Date().toISOString(),
-        text: response.text,
-        citations: response.citations || [],
-        isDemoResponse: response.mode !== 'rag',
+        pending: true,
       };
 
-      setConversations((prev) => ({
-        ...prev,
-        [key]: [...(prev[key] || []), lenaMessage],
-      }));
-    } catch (err) {
-      console.error('Chat error:', err);
-      setChatError(err?.message || 'Unable to generate a response for the selected documents.');
-    } finally {
-      setIsTyping(false);
-    }
-  };
+      setActiveConversation((prev) => {
+        if (!prev || prev.id !== targetConversation.id) return prev;
+        return {
+          ...prev,
+          messages: [...(prev.messages || []), tempUserMsg],
+        };
+      });
 
-  const clearChat = (docIdsOrId) => {
-    const key = buildChatThreadKey(docIdsOrId);
-    if (!key) return;
-    setChatError(null);
-    setConversations((prev) => {
-      const copy = { ...prev };
-      delete copy[key];
-      return copy;
-    });
-  };
+      setIsSending(true);
+      try {
+        const result = await sendConversationMessageApi(targetConversation.id, cleanQuestion);
 
-  const clearError = () => setChatError(null);
+        setActiveConversation((prev) => {
+          if (!prev || prev.id !== targetConversation.id) return prev;
+          const withoutTemp = (prev.messages || []).filter((m) => m.id !== tempUserMsg.id);
+          const nextMessages = [
+            ...withoutTemp,
+            ...(result.userMessage ? [result.userMessage] : []),
+            ...(result.assistantMessage ? [result.assistantMessage] : []),
+          ];
+          return {
+            ...prev,
+            title: result.conversationTitle || prev.title,
+            messageCount: nextMessages.length,
+            messages: nextMessages,
+            updatedAt: new Date().toISOString(),
+          };
+        });
+
+        setConversations((prev) => {
+          const updatedList = prev.map((c) => {
+            if (c.id !== targetConversation.id) return c;
+            return {
+              ...c,
+              title: result.conversationTitle || c.title,
+              messageCount: (c.messageCount || 0) + 2,
+              updatedAt: new Date().toISOString(),
+            };
+          });
+          updatedList.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+          return updatedList;
+        });
+
+        return result;
+      } catch (err) {
+        // Remove the optimistic pending user bubble on failure so DB state stays truthful.
+        setActiveConversation((prev) => {
+          if (!prev || prev.id !== targetConversation.id) return prev;
+          return {
+            ...prev,
+            messages: (prev.messages || []).filter((m) => m.id !== tempUserMsg.id),
+          };
+        });
+        setChatError(err?.message || 'Unable to generate a response right now. Please try again.');
+        return null;
+      } finally {
+        setIsSending(false);
+      }
+    },
+    [activeConversation, isSending, selectedDocId, startNewConversation]
+  );
+
+  const deleteConversation = useCallback(
+    async (conversationId) => {
+      if (!conversationId) return false;
+      setChatError(null);
+      try {
+        await deleteConversationByIdApi(conversationId);
+        setConversations((prev) => prev.filter((c) => c.id !== String(conversationId)));
+        setActiveConversation((prev) =>
+          prev && prev.id === String(conversationId) ? null : prev
+        );
+        return true;
+      } catch (err) {
+        setChatError(err?.message || 'Failed to delete conversation.');
+        throw err;
+      }
+    },
+    []
+  );
+
+  const clearError = useCallback(() => setChatError(null), []);
 
   return (
     <ChatContext.Provider
       value={{
-        activeDocId: selectedDocIds[0] || null,
-        setActiveDocId: selectSingleDoc,
-        selectedDocIds,
-        setSelectedDocIds,
-        toggleDocSelection,
-        selectSingleDoc,
-        getMessagesForDoc,
-        sendMessage,
-        clearChat,
-        isTyping,
+        conversations,
+        activeConversation,
+        setActiveConversation,
+        selectedDocId,
+        setSelectedDocId,
+        loadingConversations,
+        loadingMessages,
+        isSending,
+        isTyping: isSending,
         chatError,
         clearError,
+        loadConversations,
+        selectConversation,
+        startNewConversation,
+        sendMessage,
+        deleteConversation,
         defaultSuggestions: CHAT_SUGGESTED_QUESTIONS,
       }}
     >

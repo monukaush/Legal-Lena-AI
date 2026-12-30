@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { Scale, Lock, Mail, ArrowRight, ShieldCheck, Sparkles } from 'lucide-react';
+import { Scale, Lock, Mail, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import Button from '../components/ui/Button';
 
@@ -11,7 +11,7 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const { login, quickDemoLogin } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -19,27 +19,24 @@ export default function LoginPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setError('');
 
-    if (!email || !password) {
-      setError('Please provide your registered legal email and password.');
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      setError('Please provide your registered email address and password.');
       return;
     }
 
     try {
       setIsLoading(true);
-      await login(email, password);
+      await login(trimmedEmail, password, rememberMe);
       navigate(from, { replace: true });
     } catch (err) {
-      setError(err.message || 'Authentication failed. Please verify credentials.');
+      setError(err?.message || 'Authentication failed. Please verify your credentials.');
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const handleDemoAccess = (role) => {
-    quickDemoLogin(role);
-    navigate(from, { replace: true });
   };
 
   return (
@@ -58,33 +55,6 @@ export default function LoginPage() {
           </p>
         </div>
 
-        {/* Demo Fast Track Card */}
-        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs space-y-2.5">
-          <div className="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
-            <Sparkles className="w-4 h-4 text-amber-500" />
-            <span>Instant Demo Access (No password required)</span>
-          </div>
-          <p className="text-slate-600 dark:text-slate-400 text-[11px] leading-relaxed">
-            Evaluating the portfolio? Click below to instantly log in with pre-loaded case files:
-          </p>
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => handleDemoAccess('Advocate')}
-              className="py-1.5 px-3 rounded-lg bg-indigo-600 text-white font-semibold text-xs hover:bg-indigo-700 transition-colors shadow-xs"
-            >
-              Sign in as Advocate
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDemoAccess('Founder')}
-              className="py-1.5 px-3 rounded-lg bg-amber-600 text-white font-semibold text-xs hover:bg-amber-700 transition-colors shadow-xs"
-            >
-              Sign in as Founder
-            </button>
-          </div>
-        </div>
-
         {/* Sign In Form */}
         <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
           {error && (
@@ -93,7 +63,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div className="space-y-1 text-left">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Email Address
@@ -102,6 +72,7 @@ export default function LoginPage() {
                 <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="email"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="advocate@barcouncil.in"
@@ -123,6 +94,7 @@ export default function LoginPage() {
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="password"
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
@@ -141,6 +113,9 @@ export default function LoginPage() {
                 />
                 <span>Remember this device</span>
               </label>
+              <Link to="/verify-email" className="text-[11px] text-slate-500 dark:text-slate-400 hover:underline">
+                Verify email
+              </Link>
             </div>
 
             <Button
@@ -149,6 +124,7 @@ export default function LoginPage() {
               size="md"
               className="w-full"
               isLoading={isLoading}
+              disabled={isLoading}
               rightIcon={<ArrowRight className="w-4 h-4" />}
             >
               Sign In to Workspace

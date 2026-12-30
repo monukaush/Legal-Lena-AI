@@ -11,7 +11,7 @@ export default function RiskFindingsList({
   clauses = [],
   activeClauseId = null,
   onSelectClause,
-  isDemoAnalysis = true,
+  isDemoAnalysis = false,
   compact = false,
   className = '',
 }) {
@@ -82,7 +82,7 @@ export default function RiskFindingsList({
                 </span>
               </div>
               <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-mono">
-                p.{clause.page || 1}
+                {clause.page ? `p.${clause.page}` : 'N/A'}
               </span>
             </div>
 
@@ -95,7 +95,7 @@ export default function RiskFindingsList({
             <div className="flex items-center justify-between text-[10px] pt-0.5">
               <span className="text-slate-400 uppercase font-semibold">{level} risk</span>
               <span className="text-indigo-600 dark:text-indigo-400 font-semibold inline-flex items-center gap-0.5">
-                Go to Page {clause.page || 1}
+                {clause.page ? `Go to Page ${clause.page}` : 'No page ref'}
                 <ChevronRight className="w-3 h-3" />
               </span>
             </div>

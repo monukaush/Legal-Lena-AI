@@ -26,10 +26,10 @@ function getFormatLabel(fileName = '') {
 }
 
 const PIPELINE_STEPS = [
-  { id: 'extract', label: 'Extract Text', minPct: 20, icon: ScanLine },
-  { id: 'store', label: 'Local Store', minPct: 50, icon: Database },
-  { id: 'clauses', label: 'Clause Blocks', minPct: 70, icon: Layers },
-  { id: 'screen', label: 'Demo Screen', minPct: 95, icon: ShieldCheck },
+  { id: 'extract', label: 'Upload File', minPct: 20, icon: ScanLine },
+  { id: 'store', label: 'Private Store', minPct: 50, icon: Database },
+  { id: 'clauses', label: 'Extract Text', minPct: 80, icon: Layers },
+  { id: 'screen', label: 'Ready', minPct: 100, icon: ShieldCheck },
 ];
 
 /**
@@ -40,6 +40,7 @@ const PIPELINE_STEPS = [
 export default function DocumentProcessingStage({
   activeItem,
   queue = [],
+  analyzingDocId = null,
   onSelectInspect,
   onOpenAnalysis,
 }) {
@@ -98,13 +99,13 @@ export default function DocumentProcessingStage({
           />
           <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
             {isProcessing
-              ? 'Live Browser Extraction Pipeline'
+              ? 'Live Server Extraction Pipeline'
               : isCompleted
-              ? 'Extraction & Screening Complete'
+              ? 'Upload & Extraction Complete'
               : isOcr
               ? 'OCR Gate — Action Required'
               : isError
-              ? 'Extraction Halted'
+              ? 'Upload / Extraction Halted'
               : 'Document Staged'}
           </span>
         </div>
@@ -219,7 +220,7 @@ export default function DocumentProcessingStage({
                 <div className="text-[11px] text-amber-300/90 leading-relaxed flex items-start gap-2 pt-1">
                   <ScanText className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
                   <span>
-                    0 extractable text characters found. Scanned / image-based PDF preserved in IndexedDB; OCR is required before clause analysis.
+                    Insufficient extractable text found. Scanned / image-based PDF stored securely; OCR is required before text analysis.
                   </span>
                 </div>
               ) : isError ? (
@@ -241,7 +242,7 @@ export default function DocumentProcessingStage({
                 </div>
               ) : (
                 <p className="text-[11px] text-slate-400 leading-relaxed pt-1">
-                  Document staged locally. Click <strong>Analyze</strong> to begin browser-side text extraction and clause structuring.
+                  Document staged locally. Click <strong>Analyze</strong> to upload and extract text on the Django backend.
                 </p>
               )}
             </div>
@@ -339,7 +340,7 @@ export default function DocumentProcessingStage({
                     OCR Required — Text Analysis Not Executed
                   </p>
                   <p className="text-[11px] text-slate-300 leading-relaxed">
-                    No false completion or fabricated clause cards shown. Your PDF binary is safely saved in IndexedDB for visual inspection.
+                    No false completion or fabricated clause cards shown. Your PDF binary is safely stored on the backend for download and future OCR.
                   </p>
                 </div>
                 {activeItem.resultDocId && (
@@ -350,7 +351,7 @@ export default function DocumentProcessingStage({
                     leftIcon={<Eye className="w-3.5 h-3.5" />}
                     className="shrink-0"
                   >
-                    Open PDF Viewer
+                    Open Repository
                   </Button>
                 )}
               </div>
@@ -415,10 +416,16 @@ export default function DocumentProcessingStage({
                 <Button
                   variant="accent"
                   size="sm"
+                  isLoading={String(analyzingDocId) === String(activeItem.resultDocId)}
+                  disabled={Boolean(analyzingDocId)}
                   onClick={() => onOpenAnalysis?.(activeItem.resultDocId)}
-                  leftIcon={<Eye className="w-3.5 h-3.5" />}
+                  leftIcon={<Sparkles className="w-3.5 h-3.5" />}
                 >
-                  View Analysis
+                  {String(analyzingDocId) === String(activeItem.resultDocId)
+                    ? 'Analyzing with AI...'
+                    : activeItem.resultAnalysisId
+                    ? 'View Analysis'
+                    : 'Analyze with AI'}
                 </Button>
               )}
             </div>

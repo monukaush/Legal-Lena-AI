@@ -1,145 +1,132 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import {
-  getAllDocuments,
-  getDocumentById,
-  deleteDocumentById,
-  getExtraction,
-  getFileArrayBuffer,
-  createFileObjectUrl,
+  fetchDocuments as fetchDocumentsApi,
+  fetchDocumentById as fetchDocumentByIdApi,
+  uploadDocumentFile,
+  downloadDocumentFile,
+  deleteBackendDocument,
+  fetchDocumentText as fetchDocumentTextApi,
 } from '../services/documentService';
-import { analyzeDocument } from '../services/analysisService';
+import { useAuth } from './AuthContext';
 
 const DocumentsContext = createContext(null);
 
 export function DocumentsProvider({ children }) {
+  const { isAuthenticated, initializing } = useAuth();
   const [documents, setDocuments] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [pagination, setPagination] = useState({
+    count: 0,
+    page: 1,
+    pageSize: 10,
+    totalPages: 1,
+  });
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [fileObjectUrls, setFileObjectUrls] = useState({});
-  const objectUrlsRef = useRef({});
 
-  useEffect(() => {
-    objectUrlsRef.current = fileObjectUrls;
-  }, [fileObjectUrls]);
-
-  // Revoke any created Object URLs when provider unmounts
-  useEffect(() => {
-    return () => {
-      Object.values(objectUrlsRef.current).forEach((url) => {
-        try {
-          URL.revokeObjectURL(url);
-        } catch {
-          // ignore cleanup errors
-        }
-      });
-    };
-  }, []);
-
-  const refreshDocuments = useCallback(() => {
-    try {
-      setLoading(true);
-      const docs = getAllDocuments();
-      setDocuments(docs);
-      setError(null);
-    } catch (err) {
-      console.error('Failed to load documents:', err);
-      setError('Unable to load documents from browser storage.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    refreshDocuments();
-  }, [refreshDocuments]);
-
-  const deleteDocument = async (id) => {
-    try {
-      const ok = await deleteDocumentById(id);
-      if (ok) {
-        setDocuments((prev) => prev.filter((d) => d.id !== id));
-        if (objectUrlsRef.current[id]) {
-          URL.revokeObjectURL(objectUrlsRef.current[id]);
-          setFileObjectUrls((prev) => {
-            const copy = { ...prev };
-            delete copy[id];
-            return copy;
-          });
-        }
-      }
-      return ok;
-    } catch (err) {
-      console.error('Error deleting document:', err);
-      return false;
-    }
-  };
-
-  const uploadAndAnalyze = async (file, options = {}, onProgress) => {
-    try {
-      setError(null);
-      const { analysis } = await analyzeDocument(file, options, onProgress);
-
-      if (file && typeof window !== 'undefined' && window.URL) {
-        try {
-          const url = URL.createObjectURL(file);
-          setFileObjectUrls((prev) => ({ ...prev, [analysis.id]: url }));
-        } catch (e) {
-          console.warn('Could not create Object URL for file preview:', e);
-        }
+  const refreshDocuments = useCallback(
+    async (params = {}) => {
+      if (!isAuthenticated) {
+        setDocuments([]);
+        setPagination({ count: 0, page: 1, pageSize: 10, totalPages: 1 });
+        setError(null);
+        return { count: 0, page: 1, pageSize: 10, totalPages: 1, results: [] };
       }
 
-      setDocuments((prev) => [analysis, ...prev.filter((d) => d.id !== analysis.id)]);
-      return analysis;
+      try {
+        setLoading(true);
+        setError(null);
+        const data = await fetchDocumentsApi(params);
+        setDocuments(data.results);
+        setPagination({
+          count: data.count,
+          page: data.page,
+          pageSize: data.pageSize,
+          totalPages: data.totalPages,
+        });
+        return data;
+      } catch (err) {
+        setError(err?.message || 'Unable to load documents from the backend.');
+        throw err;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [isAuthenticated]
+  );
+
+  // Sync repository whenever authentication state changes.
+  useEffect(() => {
+    if (initializing) return;
+    if (!isAuthenticated) {
+      setDocuments([]);
+      setPagination({ count: 0, page: 1, pageSize: 10, totalPages: 1 });
+      setError(null);
+      return;
+    }
+    refreshDocuments({ page: 1, page_size: 20 }).catch(() => {});
+  }, [isAuthenticated, initializing, refreshDocuments]);
+
+  const uploadDocument = useCallback(async (file, { title = '', onProgress = null } = {}) => {
+    setError(null);
+    const result = await uploadDocumentFile(file, { title, onProgress });
+    if (result.document) {
+      setDocuments((prev) => [
+        result.document,
+        ...prev.filter((d) => String(d.id) !== String(result.document.id)),
+      ]);
+      setPagination((prev) => ({ ...prev, count: prev.count + 1 }));
+    }
+    return result;
+  }, []);
+
+  const deleteDocument = useCallback(async (id) => {
+    try {
+      await deleteBackendDocument(id);
+      setDocuments((prev) => prev.filter((d) => String(d.id) !== String(id)));
+      setPagination((prev) => ({ ...prev, count: Math.max(0, prev.count - 1) }));
+      return true;
     } catch (err) {
-      console.error('Error during document processing:', err);
-      setError(err?.message || 'Document extraction or analysis failed.');
+      setError(err?.message || 'Failed to delete document.');
       throw err;
     }
-  };
-
-  const getFileUrl = (docId) => {
-    return fileObjectUrls[docId] || null;
-  };
-
-  /**
-   * Retrieve an Object URL for a stored file from IndexedDB (persists across page refreshes).
-   */
-  const loadStoredFileUrl = useCallback(async (docId) => {
-    if (!docId) return { ok: false, url: null, error: 'Missing document ID.' };
-    if (objectUrlsRef.current[docId]) {
-      return { ok: true, url: objectUrlsRef.current[docId] };
-    }
-    const res = await createFileObjectUrl(docId);
-    if (res.ok && res.url) {
-      setFileObjectUrls((prev) => ({ ...prev, [docId]: res.url }));
-    }
-    return res;
   }, []);
 
-  const getStoredFileBuffer = useCallback(async (docId) => {
-    return getFileArrayBuffer(docId);
+  const downloadDocument = useCallback(async (id, fallbackFilename = 'document') => {
+    return downloadDocumentFile(id, fallbackFilename);
   }, []);
 
-  const getDocumentExtraction = useCallback(async (docId) => {
-    return getExtraction(docId);
+  const fetchDocumentById = useCallback(async (id) => {
+    return fetchDocumentByIdApi(id);
   }, []);
 
-  const getDocument = (id) => {
-    return documents.find((d) => d.id === id) || getDocumentById(id);
-  };
+  const fetchDocumentText = useCallback(async (id) => {
+    return fetchDocumentTextApi(id);
+  }, []);
+
+  const getDocument = useCallback(
+    (id) => documents.find((d) => String(d.id) === String(id)) || null,
+    [documents]
+  );
+
+  // Compatibility alias for existing components that call getDocumentExtraction
+  const getDocumentExtraction = useCallback(
+    async (docId) => fetchDocumentTextApi(docId),
+    []
+  );
 
   return (
     <DocumentsContext.Provider
       value={{
         documents,
+        pagination,
         loading,
         error,
         refreshDocuments,
+        uploadDocument,
         deleteDocument,
-        uploadAndAnalyze,
-        getFileUrl,
-        loadStoredFileUrl,
-        getStoredFileBuffer,
+        downloadDocument,
+        fetchDocumentById,
+        fetchDocumentText,
         getDocumentExtraction,
         getDocument,
       }}
